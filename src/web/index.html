@@ -232,7 +232,9 @@
       min-height: 0;
       scroll-behavior: smooth;
     }
-    #messages > * { width: 100%; max-width: 780px; margin-left: auto; margin-right: auto; }
+    /* flex-shrink: 0 — the list scrolls; items must never be squeezed (cards
+       have overflow: hidden, so a shrunk calendar lost its date grid). */
+    #messages > * { width: 100%; max-width: 780px; margin-left: auto; margin-right: auto; flex-shrink: 0; }
 
     .msg-row { display: flex; gap: 10px; animation: rise 0.25s ease-out; }
     .msg-row.user  { flex-direction: row-reverse; }
@@ -1209,7 +1211,7 @@
   // ---------------------------------------------------------------------------
   // Suggested replies — so the demo can be clicked through without typing
   // ---------------------------------------------------------------------------
-  const ASKS_DATE = /which date|what date|pick a date|choose a (new )?date|new date|date works|date would work|when would you like|find a new time|qué fecha|哪天|日期/;
+  const ASKS_DATE = /\b(which|what) (date|day)|\b(pick|choose|select) a (new )?(date|day)|\bnew (date|day)\b|\b(date|day)s? (works?|would work|suits)|when would you like|when works|preferred (date|day)|find a new time|qu[eé] (fecha|d[ií]a)|cu[aá]ndo le|哪天|哪一天|哪个日期|什么时候|几号|日期/;
 
   function suggestRepliesZh(reply, toolExecutions) {
     const t = reply || '';
@@ -1555,6 +1557,7 @@
   }
 
   function lockCard(el, noticeText) {
+    el.classList.add('locked');
     el.querySelectorAll('button').forEach(b => { b.disabled = true; });
     const n = document.createElement('div');
     n.className = 'toc-confirmed-notice';
@@ -1731,9 +1734,12 @@
   function appendCalendar() {
     const v = activeVisit(currentState);
     if (!v || !currentState) return;
+    // One open calendar at a time: an unused earlier one is replaced.
+    document.querySelectorAll('#messages .card.cal-card:not(.locked)').forEach(c => c.remove());
     const today = currentState.today;
     const current = v.scheduledDateTime.slice(0, 10);
     const { el, body } = card('blue', '📅', 'Pick a new date');
+    el.classList.add('cal-card');
     const start = isoAdd(v.window.earliestDate, -new Date(v.window.earliestDate + 'T12:00:00Z').getUTCDay());
     const endSat = isoAdd(v.window.latestDate, 6 - new Date(v.window.latestDate + 'T12:00:00Z').getUTCDay());
     let html = `<div class="cal-month">${escHtml(fmtDate(v.window.earliestDate + 'T12:00:00', { month: 'long', year: 'numeric' }))}</div><div class="cal">`;
