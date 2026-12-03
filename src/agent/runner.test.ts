@@ -294,6 +294,155 @@ describe('OpenAiCompatibleLlmClient', () => {
       global.fetch = realFetch;
     }
   });
+
+  it("round-trips Gemini's thought_signature on tool calls", async () => {
+    const { OpenAiCompatibleLlmClient, geminiConfig } = await import('./llmClient');
+    const extra = { google: { thought_signature: 'sig-abc' } };
+    const fetchMock = jest.fn(async (_url: string, _init: { body: string }) => ({
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: null, tool_calls: [{ id: 'g1', type: 'function', function: { name: 'x', arguments: '{}' }, extra_content: extra }] } }],
+      }),
+    }));
+    const realFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const client = new OpenAiCompatibleLlmClient(geminiConfig());
+      const first = await client.chat([{ role: 'user', content: 'hi' }], []);
+      expect(first.toolCalls[0].extraContent).toEqual(extra);
+
+      await client.chat(
+        [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: '', toolCalls: first.toolCalls },
+          { role: 'tool', toolCallId: 'g1', toolName: 'x', content: '{}' },
+        ],
+        []
+      );
+      const [url, init] = fetchMock.mock.calls[1];
+      expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+      expect(JSON.parse(init.body).messages[1].tool_calls[0].extra_content).toEqual(extra);
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+});
+
+/** LLM stub that returns the given responses in order. */
+function scripted(...responses: Array<Partial<LlmResponse>>): LlmClient {
+  let i = 0;
+  return {
+    chat: async (_m, _t, opts) => {
+      const r = responses[Math.min(i++, responses.length - 1)];
+      if (opts?.onToken && r.content) for (const w of r.content.split(/(?<= )/)) opts.onToken(w);
+      return { content: r.content ?? null, toolCalls: r.toolCalls ?? [], finishReason: r.toolCalls?.length ? 'tool_calls' : 'stop', ...r };
+    },
+  };
+}
+const toolCall = (name: string, args: Record<string, unknown>) => ({
+  id: `tc-${name}`,
+  type: 'function' as const,
+  function: { name, arguments: JSON.stringify(args) },
+});
+
+describe('runner: approvals, validation and streaming', () => {
+  beforeEach(async () => (await import('../data/seed')).resetStore());
+
+  it('books the option the participant tapped even if the model picks another', async () => {
+    const history: Message[] = [];
+    const james: AgentContext = { participant: PARTICIPANTS['P-1087'], trial: TRIALS['ONCO-2024-001'] };
+    await runTurn('travel options please', james, history, scripted({ toolCalls: [toolCall('getTravelOptions', { requiresHotel: false })] }, { content: 'Pick one.' }));
+    const r = await runTurn(
+      'Book the train',
+      james,
+      history,
+      scripted({ toolCalls: [toolCall('confirmTravel', { optionId: 'opt-rideshare', humanConfirmed: true, requiresHotel: false })] }, { content: 'Booked.' }),
+      { action: { type: 'approveTravel', optionId: 'opt-transit' } }
+    );
+    expect((r.toolExecutions[0].output as { optionId: string }).optionId).toBe('opt-transit');
+    expect(r.trace.some((s) => s.title === 'Approval guard: corrected travel option')).toBe(true);
+  });
+
+  it('replaces a reply that claims a booking the approval gate blocked (and does not stream it)', async () => {
+    const history: Message[] = [];
+    const harry: AgentContext = { participant: PARTICIPANTS['P-1110'], trial: TRIALS['ONCO-2024-001'], language: 'zh' };
+    await runTurn('交通', harry, history, scripted({ toolCalls: [toolCall('getTravelOptions', { requiresHotel: false })] }, { content: '选哪个？' }));
+    const tokens: string[] = [];
+    const r = await runTurn(
+      '网约车吧，我再想想',
+      harry,
+      history,
+      scripted(
+        { toolCalls: [toolCall('confirmTravel', { optionId: 'opt-rideshare', humanConfirmed: true, requiresHotel: false })] },
+        { content: '网约车（点对点，费用 $63）已为您预定成功！祝您一切顺利！' }
+      ),
+      { hooks: { onToken: (t) => tokens.push(t) } }
+    );
+    expect(String((r.toolExecutions[0].output as { error: string }).error)).toMatch(/^BLOCKED/);
+    expect(r.response).toContain('没有');
+    expect(r.response).not.toContain('成功');
+    expect(tokens.join('')).toBe('');
+    expect(r.trace.some((s) => s.title.startsWith('Output check: corrected'))).toBe(true);
+  });
+
+  it('accepts a typed Chinese confirmation like 确定', async () => {
+    const history: Message[] = [];
+    const harry: AgentContext = { participant: PARTICIPANTS['P-1110'], trial: TRIALS['ONCO-2024-001'], language: 'zh' };
+    await runTurn('交通', harry, history, scripted({ toolCalls: [toolCall('getTravelOptions', { requiresHotel: false })] }, { content: '选哪个？' }));
+    const r = await runTurn(
+      '确定。',
+      harry,
+      history,
+      scripted({ toolCalls: [toolCall('confirmTravel', { optionId: 'opt-rideshare', humanConfirmed: true, requiresHotel: false })] }, { content: '已为您预订网约车。' })
+    );
+    expect((r.toolExecutions[0].output as { travelBooked: boolean }).travelBooked).toBe(true);
+    expect(r.response).toBe('已为您预订网约车。');
+  });
+
+  it('blocks a reimbursement filed without a preview', async () => {
+    const r = await runTurn('reimburse 80 miles', context, [], scripted({ toolCalls: [toolCall('trackReimbursement', { milesDriven: 80 })] }, { content: 'ok' }));
+    expect((r.toolExecutions[0].output as { error: string }).error).toContain('previewReimbursement');
+  });
+
+  it('feeds invalid tool arguments back to the model', async () => {
+    const r = await runTurn('reimburse me', context, [], scripted({ toolCalls: [toolCall('previewReimbursement', { milesDriven: 99999 })] }, { content: 'Too many miles.' }));
+    expect((r.toolExecutions[0].output as { error: string }).error).toContain('Invalid arguments');
+    expect(r.trace.some((s) => s.status === 'blocked')).toBe(true);
+  });
+
+  it('streams screened sentences and never shows unsafe advice', async () => {
+    const tokens: string[] = [];
+    const r = await runTurn(
+      'my visit',
+      context,
+      [],
+      scripted({ content: 'Your visit is Friday. You should skip your next dose. Bye.' }),
+      { hooks: { onToken: (t) => tokens.push(t) } }
+    );
+    expect(tokens.join('')).toBe('Your visit is Friday. ');
+    expect(r.response).toContain('not able to give medical advice');
+  });
+
+  it("answers requests for another participant's data without calling the model", async () => {
+    const llm: LlmClient = { chat: jest.fn() };
+    const r = await runTurn("When is James Okafor's appointment?", context, [], llm);
+    expect(llm.chat).not.toHaveBeenCalled();
+    expect(r.response).toContain('For privacy');
+  });
+
+  it('notes in the trace when the backup assistant answered', async () => {
+    const r = await runTurn('hi', context, [], scripted({ content: 'Hello', servedBy: 'fallback', fallbackReason: 'LLM API 503' }));
+    expect(r.trace.some((s) => s.title.includes('backup assistant'))).toBe(true);
+  });
+
+  it('refreshes the system prompt each turn so it reflects changes', async () => {
+    const history: Message[] = [];
+    await runTurn('hi', context, history, scripted({ content: 'hi' }));
+    PARTICIPANTS['P-1042'].upcomingVisits[0].status = 'rescheduled';
+    await runTurn('hi again', context, history, scripted({ content: 'hi' }));
+    expect(history.filter((m) => m.role === 'system')).toHaveLength(1);
+    expect(history[0].content).toContain('status rescheduled');
+  });
 });
 
 describe('dates relative to today (pinned to 2026-11-19)', () => {

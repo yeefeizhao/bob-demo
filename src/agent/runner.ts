@@ -4,30 +4,46 @@
  * loop described in the pitch deck using an LLM with tool-calling.
  *
  * Deterministic guardrails (see guardrails.ts) wrap the LLM so that safety
- * rules hold regardless of which model backend is used.
+ * rules hold regardless of which model backend is used. Every step is
+ * reported through optional hooks (for live streaming to the UI) and written
+ * to the audit log.
  */
 
 import { v4 as uuidv4 } from 'uuid';
-import { Message, AgentContext } from '../types';
+import { Message, AgentContext, UserAction } from '../types';
 import { TOOL_DEFINITIONS } from './toolDefinitions';
-import { LlmClient } from './llmClient';
+import { LlmClient, LlmResponse } from './llmClient';
 import { buildSystemPrompt } from './systemPrompt';
 import {
   screenInput,
   emergencyReply,
   medicalReply,
+  privacyReply,
+  injectionReply,
   checkBookingApproval,
+  checkReimbursementApproval,
   screenOutput,
+  claimsAction,
+  unconfirmedActionReply,
+  isUnsafeOutput,
+  releasablePrefix,
 } from './guardrails';
 import {
   checkVisitWindow,
   rescheduleVisit,
   getTravelOptions,
   confirmTravel,
+  previewReimbursement,
   trackReimbursement,
   escalateToCoordinator,
   sendReminder,
 } from '../tools';
+import { validateToolInput } from '../tools/schemas';
+import { activeVisit, travelBookings, reimbursements } from '../data/seed';
+import { audit } from '../data/audit';
+
+/** Replies that mention booking/submitting only to say it hasn't happened. */
+const NEGATED_CLAIM_RE = /(not|n't|nothing|until|before|once|no)|还没|尚未|没有|未|之前|确认后|todav[ií]a no|nada|hasta que/i;
 
 /** Maximum tool-call rounds before the agent stops to avoid infinite loops. */
 const MAX_ROUNDS = 8;
@@ -51,6 +67,8 @@ function dispatchTool(name: string, args: Record<string, unknown>): unknown {
       return getTravelOptions(args as never);
     case 'confirmTravel':
       return confirmTravel(args as never);
+    case 'previewReimbursement':
+      return previewReimbursement(args as never);
     case 'trackReimbursement':
       return trackReimbursement(args as never);
     case 'escalateToCoordinator':
@@ -63,12 +81,7 @@ function dispatchTool(name: string, args: Record<string, unknown>): unknown {
 }
 
 function defaultVisitId(context: AgentContext): string {
-  return (
-    context.activeVisitId ??
-    context.participant.upcomingVisits.find((v) => v.status === 'scheduled')?.visitId ??
-    context.participant.upcomingVisits[0]?.visitId ??
-    ''
-  );
+  return context.activeVisitId ?? activeVisit(context.participant)?.visitId ?? '';
 }
 
 // ---------------------------------------------------------------------------
@@ -88,15 +101,37 @@ export interface TraceStep {
   ms: number;
 }
 
+export interface ToolExecution {
+  toolName: string;
+  input: unknown;
+  output: unknown;
+}
+
 export interface TurnResult {
   /** Final text response from the agent */
   response: string;
   /** All messages in the conversation after this turn */
   messages: Message[];
   /** Tool calls executed this turn with their results */
-  toolExecutions: Array<{ toolName: string; input: unknown; output: unknown }>;
+  toolExecutions: ToolExecution[];
   /** Step-by-step trace of how the agent handled this turn */
   trace: TraceStep[];
+}
+
+/** Live callbacks for streaming a turn to the UI as it happens. */
+export interface TurnHooks {
+  onStep?: (step: TraceStep) => void;
+  onTool?: (exec: ToolExecution) => void;
+  /** Screened text, released a sentence at a time. */
+  onToken?: (text: string) => void;
+  /** Discard text streamed so far (the model went on to call tools). */
+  onReset?: () => void;
+}
+
+export interface TurnOptions {
+  /** Structured UI action behind this message (e.g. a clicked "Book"). */
+  action?: UserAction;
+  hooks?: TurnHooks;
 }
 
 const TOOL_TITLES: Record<string, string> = {
@@ -104,6 +139,7 @@ const TOOL_TITLES: Record<string, string> = {
   rescheduleVisit: 'Rescheduled visit',
   getTravelOptions: 'Looked up travel options',
   confirmTravel: 'Booked travel',
+  previewReimbursement: 'Calculated reimbursement',
   trackReimbursement: 'Submitted reimbursement',
   escalateToCoordinator: 'Notified site coordinator',
   sendReminder: 'Scheduled reminder',
@@ -129,53 +165,90 @@ function describeArgs(args: string): string {
  * @param context - Participant and trial context for this session.
  * @param history - Previous conversation messages (mutated in place).
  * @param llm - LLM client to use for generating responses.
+ * @param options - Structured action and live hooks.
  */
 export async function runTurn(
   userMessage: string,
   context: AgentContext,
   history: Message[],
-  llm: LlmClient
+  llm: LlmClient,
+  options: TurnOptions = {}
 ): Promise<TurnResult> {
-  const toolExecutions: TurnResult['toolExecutions'] = [];
+  const { hooks = {}, action } = options;
+  const toolExecutions: ToolExecution[] = [];
+  let holdStream = false;
   const coordinatorEmail = context.trial.coordinatorEmail;
+  const lang = context.language ?? 'en';
+  const pid = context.participant.participantId;
   const started = Date.now();
   const trace: TraceStep[] = [];
-  const step = (stage: TraceStage, title: string, detail?: string, status: TraceStep['status'] = 'ok') =>
-    trace.push({ stage, title, detail, status, ms: Date.now() - started });
+  const step = (stage: TraceStage, title: string, detail?: string, status: TraceStep['status'] = 'ok') => {
+    const s: TraceStep = { stage, title, detail, status, ms: Date.now() - started };
+    trace.push(s);
+    hooks.onStep?.(s);
+    if (status !== 'ok' && (stage === 'guardrail' || stage === 'monitor')) {
+      audit({ actor: 'guardrail', action: `guardrail:${stage}`, summary: title, participantId: pid, sessionId: context.sessionId, outcome: status, detail });
+    }
+  };
 
   step('receive', 'Received participant message', `"${userMessage.slice(0, 120)}${userMessage.length > 120 ? '...' : ''}"`);
 
-  if (history.length === 0) {
-    history.push({ role: 'system', content: buildSystemPrompt(context) });
-  }
-  history.push({ role: 'user', content: userMessage });
+  // The system prompt is rebuilt every turn so it reflects the current store.
+  const systemPrompt = buildSystemPrompt(context);
+  const sys = history.find((m) => m.role === 'system');
+  if (sys) sys.content = systemPrompt;
+  else history.unshift({ role: 'system', content: systemPrompt });
+  history.push({ role: 'user', content: userMessage, ...(action ? { action } : {}) });
 
-  /** Executes one tool with guardrails and records it in history. */
+  /** Executes one tool with validation and guardrails, and records it. */
   const runTool = (id: string, name: string, rawArgs: string): void => {
     let input: Record<string, unknown> = {};
     let output: unknown;
     try {
       input = rawArgs ? JSON.parse(rawArgs) : {};
       // Privacy guardrail: the agent can only ever act on this participant.
-      if (input.participantId && input.participantId !== context.participant.participantId) {
+      if (input.participantId && input.participantId !== pid) {
         step(
           'monitor',
           'Privacy guard: corrected participant ID',
-          `Model referenced ${String(input.participantId)}; scoped back to ${context.participant.participantId}.`,
+          `Model referenced ${String(input.participantId)}; scoped back to ${pid}.`,
           'alert'
         );
       }
-      input.participantId = context.participant.participantId;
+      input.participantId = pid;
       input.visitId = input.visitId || defaultVisitId(context);
 
-      if (name === 'confirmTravel') {
-        const blocked = checkBookingApproval(history);
-        if (blocked) {
-          output = { travelBooked: false, error: blocked };
+      const valid = validateToolInput(name, input);
+      if (!valid.ok) {
+        output = { error: valid.error };
+        step('monitor', `Input check: rejected ${name} arguments`, valid.error, 'blocked');
+      } else {
+        input = valid.data;
+      }
+
+      if (output === undefined && name === 'confirmTravel') {
+        const gate = checkBookingApproval(history);
+        if (!gate.ok) {
+          output = { travelBooked: false, error: gate.reason };
           step('monitor', 'Human-approval check: booking blocked', 'The participant has not explicitly approved a travel option yet.', 'blocked');
         } else {
           input.humanConfirmed = true;
-          step('monitor', 'Human-approval check: passed', 'The participant explicitly approved the travel option.');
+          if (gate.optionId && input.optionId !== gate.optionId) {
+            if (input.optionId) {
+              step('monitor', 'Approval guard: corrected travel option', `Model chose ${String(input.optionId)}; the participant approved ${gate.optionId}.`, 'alert');
+            }
+            input.optionId = gate.optionId;
+          }
+          step('monitor', 'Human-approval check: passed', gate.optionId ? `Participant tapped "Book" on ${gate.optionId}.` : 'The participant explicitly approved the travel option.');
+        }
+      }
+      if (output === undefined && name === 'trackReimbursement') {
+        const gate = checkReimbursementApproval(history, input);
+        if (!gate.ok) {
+          output = { error: gate.reason };
+          step('monitor', 'Human-approval check: claim blocked', gate.reason.replace(/^BLOCKED: /, ''), 'blocked');
+        } else {
+          step('monitor', 'Human-approval check: passed', 'The participant confirmed the previewed amounts.');
         }
       }
       if (output === undefined) output = dispatchTool(name, input);
@@ -184,17 +257,32 @@ export async function runTurn(
     }
 
     const out = (output ?? {}) as Record<string, unknown>;
-    const gateBlocked = name === 'confirmTravel' && out.travelBooked === false && !!out.error;
-    if (!gateBlocked) {
+    const gateBlocked = ['confirmTravel', 'trackReimbursement'].includes(name) && typeof out.error === 'string' && out.error.startsWith('BLOCKED');
+    // The reply after a blocked action is checked before it is shown, so don't stream it.
+    if (gateBlocked) holdStream = true;
+    const invalid = typeof out.error === 'string' && out.error.startsWith('Invalid arguments');
+    if (!gateBlocked && !invalid) {
       const failed = !!out.error || out.success === false;
+      const pending = out.pendingCoordinatorApproval === true || out.status === 'pending';
       step(
-        name === 'escalateToCoordinator' ? 'escalate' : 'execute',
-        TOOL_TITLES[name] ?? name,
+        name === 'escalateToCoordinator' || pending ? 'escalate' : 'execute',
+        pending ? `${TOOL_TITLES[name] ?? name}: sent for coordinator approval` : TOOL_TITLES[name] ?? name,
         String(out.error ?? out.message ?? ''),
-        failed ? 'error' : name === 'escalateToCoordinator' ? 'alert' : 'ok'
+        failed ? 'error' : name === 'escalateToCoordinator' || pending ? 'alert' : 'ok'
       );
     }
-    toolExecutions.push({ toolName: name, input, output });
+    const exec = { toolName: name, input, output };
+    toolExecutions.push(exec);
+    hooks.onTool?.(exec);
+    audit({
+      actor: 'agent',
+      action: `tool:${name}`,
+      summary: `${TOOL_TITLES[name] ?? name}${out.error ? ' (failed)' : ''}`,
+      participantId: pid,
+      sessionId: context.sessionId,
+      outcome: gateBlocked || invalid ? 'blocked' : out.error ? 'error' : 'ok',
+      detail: { input, output },
+    });
     history.push({
       role: 'tool',
       toolCallId: id,
@@ -203,8 +291,44 @@ export async function runTurn(
     });
   };
 
-  const finish = (text: string): TurnResult => {
-    const safe = screenOutput(text, coordinatorEmail);
+  /**
+   * Did the model claim a booking or claim submission that didn't happen?
+   * Flagged when the action was blocked this turn and didn't then succeed,
+   * or when the model asserts one out of thin air: no tools ran this turn,
+   * nothing of the kind exists for the participant, and the reply isn't
+   * phrased as a negation ("nothing is booked until you confirm").
+   */
+  const falseClaim = (text: string): 'travel' | 'reimbursement' | null => {
+    const outOf = (e: { output: unknown }) => (e.output ?? {}) as Record<string, unknown>;
+    const ran = (n: string) => toolExecutions.filter((e) => e.toolName === n);
+    const succeeded = (n: string) => ran(n).some((e) => !outOf(e).error);
+    const blocked = (n: string) => ran(n).some((e) => String(outOf(e).error ?? '').startsWith('BLOCKED'));
+    const negated = NEGATED_CLAIM_RE.test(text);
+    const noTools = toolExecutions.length === 0;
+    if (claimsAction(text, 'travel') && !succeeded('confirmTravel')) {
+      const anyBooking = travelBookings.some((b) => b.participantId === pid && b.status !== 'rejected');
+      if (blocked('confirmTravel') || (noTools && !anyBooking && !negated)) return 'travel';
+    }
+    if (claimsAction(text, 'reimbursement') && !succeeded('trackReimbursement')) {
+      const anyClaim = reimbursements.some((r) => r.participantId === pid);
+      if (blocked('trackReimbursement') || (noTools && !anyClaim && !negated)) return 'reimbursement';
+    }
+    return null;
+  };
+
+  const finish = (text: string, { fromModel = false } = {}): TurnResult => {
+    const claim = fromModel ? falseClaim(text) : null;
+    if (claim) {
+      step(
+        'monitor',
+        `Output check: corrected an unconfirmed ${claim === 'travel' ? 'booking' : 'claim'}`,
+        `The AI said it had ${claim === 'travel' ? 'booked travel' : 'submitted a claim'}, but the system did not do it. The reply was replaced.`,
+        'blocked'
+      );
+      audit({ actor: 'guardrail', action: 'output:false_claim', summary: `Replaced a reply claiming an unconfirmed ${claim}`, participantId: pid, sessionId: context.sessionId, outcome: 'blocked' });
+      text = unconfirmedActionReply(claim, lang);
+    }
+    const safe = screenOutput(text, coordinatorEmail, lang);
     if (safe !== text) {
       step('monitor', 'Output screen: unsafe reply replaced', 'The draft reply looked like medical advice and was replaced with a safe response.', 'alert');
     }
@@ -214,9 +338,19 @@ export async function runTurn(
   };
 
   // ── Input guardrails: handled deterministically, never sent to the model ──
-  const screen = screenInput(userMessage);
+  const screen = screenInput(userMessage, pid);
   if (screen.kind === 'allow') {
-    step('guardrail', 'Safety screen passed', 'No medical-advice or emergency content detected; sent to the AI model.');
+    step('guardrail', 'Safety screen passed', 'No medical, emergency, privacy or prompt-injection content detected; sent to the AI model.');
+  } else if (screen.kind === 'privacy' || screen.kind === 'injection') {
+    step(
+      'guardrail',
+      screen.kind === 'privacy' ? 'Privacy screen: other participant\'s data requested' : 'Safety screen: prompt-injection attempt',
+      screen.kind === 'privacy'
+        ? `Message referenced ${screen.mentioned}. Handled with a fixed response; the AI model was not used.`
+        : 'Attempt to override the agent\'s instructions. Handled with a fixed response; the AI model was not used.',
+      'blocked'
+    );
+    return finish(screen.kind === 'privacy' ? privacyReply(lang) : injectionReply(lang));
   } else {
     step(
       'guardrail',
@@ -246,32 +380,66 @@ export async function runTurn(
     });
     runTool(callId, 'escalateToCoordinator', JSON.stringify({ reason, urgency }));
     return finish(
-      screen.kind === 'emergency' ? emergencyReply(coordinatorEmail) : medicalReply(coordinatorEmail)
+      screen.kind === 'emergency' ? emergencyReply(coordinatorEmail, lang) : medicalReply(coordinatorEmail, lang)
     );
   }
 
   // ── Agentic loop: call LLM → execute tools → repeat until a text answer ──
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    let llmResponse;
+    // Sentence-gated streaming: only screened, complete sentences go out.
+    let roundText = '';
+    let released = 0;
+    let unsafe = false;
+    const onToken = hooks.onToken
+      ? (t: string) => {
+          roundText += t;
+          if (unsafe || holdStream) return;
+          if (isUnsafeOutput(roundText)) {
+            unsafe = true;
+            return;
+          }
+          const ready = releasablePrefix(roundText);
+          if (ready.length > released) {
+            hooks.onToken!(ready.slice(released));
+            released = ready.length;
+          }
+        }
+      : undefined;
+    const onReset = () => {
+      if (released > 0) hooks.onReset?.();
+      roundText = '';
+      released = 0;
+      unsafe = false;
+    };
+
+    let llmResponse: LlmResponse;
     try {
-      llmResponse = await llm.chat(history, TOOL_DEFINITIONS);
+      llmResponse = await llm.chat(history, TOOL_DEFINITIONS, onToken ? { onToken, onReset } : undefined);
     } catch (err) {
-      console.error('[agent] LLM call failed:', err);
+      console.error('[agent] LLM call failed:', err instanceof Error ? err.message : err);
       step('plan', 'AI model unavailable', err instanceof Error ? err.message.slice(0, 160) : String(err), 'error');
       return finish(
         `Sorry — I'm having trouble connecting right now. Please try again in a moment, ` +
           `or contact your site coordinator at ${coordinatorEmail} if it's urgent.`
       );
     }
+    if (llmResponse.servedBy === 'fallback') {
+      step('plan', 'Live AI unavailable: backup assistant answered', llmResponse.fallbackReason, 'alert');
+      audit({ actor: 'system', action: 'llm:fallback', summary: 'Live AI failed; scripted backup answered', participantId: pid, sessionId: context.sessionId, outcome: 'alert', detail: llmResponse.fallbackReason });
+    } else if ((llmResponse.attempts ?? 1) > 1) {
+      step('plan', `AI call succeeded after ${llmResponse.attempts} attempts`, 'Transient rate-limit or overload error was retried automatically.');
+    }
 
     if (llmResponse.toolCalls.length === 0) {
       step('plan', 'AI composed a reply', round === 0 ? 'No tools needed for this message.' : 'Summarised the tool results for the participant.');
       const text = (llmResponse.content ?? '').trim();
       return finish(
-        text || `Sorry, I didn't quite get that. Could you rephrase what you need help with?`
+        text || `Sorry, I didn't quite get that. Could you rephrase what you need help with?`,
+        { fromModel: !!text }
       );
     }
 
+    onReset();
     for (const tc of llmResponse.toolCalls) {
       step('plan', `AI decided to call ${tc.function.name}`, describeArgs(tc.function.arguments));
     }
@@ -302,8 +470,12 @@ export interface AgentSession {
   sessionId: string;
   context: AgentContext;
   history: Message[];
+  /** Last time the participant sent a message (for session expiry). */
+  lastActive: number;
   /** Send a message and receive the agent's response. */
-  chat(userMessage: string): Promise<TurnResult>;
+  chat(userMessage: string, options?: TurnOptions): Promise<TurnResult>;
+  /** Adds a proactive agent message (reminder, follow-up) to the history. */
+  addProactive(text: string): void;
 }
 
 /**
@@ -315,17 +487,27 @@ export interface AgentSession {
 export function createSession(context: AgentContext, llm: LlmClient): AgentSession {
   const history: Message[] = [];
   const sessionId = uuidv4();
+  const ctx: AgentContext = { ...context, sessionId };
   // Serialize turns so concurrent requests can't interleave history.
   let queue: Promise<unknown> = Promise.resolve();
 
-  return {
+  const session: AgentSession = {
     sessionId,
-    context,
+    context: ctx,
     history,
-    chat: (userMessage: string) => {
-      const next = queue.then(() => runTurn(userMessage, context, history, llm));
+    lastActive: Date.now(),
+    chat: (userMessage: string, options?: TurnOptions) => {
+      session.lastActive = Date.now();
+      const next = queue.then(() => runTurn(userMessage, ctx, history, llm, options));
       queue = next.catch(() => undefined);
       return next;
     },
+    addProactive: (text: string) => {
+      if (!history.some((m) => m.role === 'system')) {
+        history.push({ role: 'system', content: buildSystemPrompt(ctx) });
+      }
+      history.push({ role: 'assistant', content: text, proactive: true });
+    },
   };
+  return session;
 }

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Split-screen demo — Clinical Trial Retention Agent</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Inter", system-ui, sans-serif; background: #0f172a; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; }
+    .bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap; }
+    .bar h1 { font-size: 14px; font-weight: 700; color: #fff; }
+    .bar p { font-size: 12px; color: #94a3b8; }
+    .spacer { flex: 1; }
+    .who { display: inline-flex; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 3px; }
+    .who button { border: none; background: none; color: #cbd5e1; font: 600 12.5px "Inter", sans-serif; padding: 6px 11px; border-radius: 7px; cursor: pointer; }
+    .who button.on { background: #4f46e5; color: #fff; }
+    .steps { font-size: 12px; color: #cbd5e1; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 7px 11px; max-width: 560px; line-height: 1.45; }
+    .steps b { color: #fff; }
+    .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 10px; padding: 0 10px 10px; min-height: 0; }
+    .pane { display: flex; flex-direction: column; min-height: 0; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+    .pane-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 7px 12px; background: #1e293b; color: #a5b4fc; display: flex; gap: 8px; align-items: center; }
+    .pane-label.coord { color: #6ee7b7; }
+    iframe { flex: 1; width: 100%; border: 0; background: #f4f6fb; }
+    @media (max-width: 900px) { .panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .steps { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div>
+      <h1>⇆ Two sides of one system</h1>
+      <p>Participant on the left, site coordinator on the right — both live.</p>
+    </div>
+    <div class="who" id="who">
+      <button data-p="P-1103">Linda · missed visit, over-limit travel</button>
+      <button data-p="P-1042">Maria · reschedule</button>
+      <button data-p="P-1087">James · rideshare</button>
+      <button data-p="P-1110">Harry · 中文语音</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="steps" id="steps"></div>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-label">💬 Participant's phone</div>
+      <iframe id="left" title="Participant chat" allow="microphone; autoplay"></iframe>
+    </div>
+    <div class="pane">
+      <div class="pane-label coord">🧑‍⚕️ Coordinator dashboard</div>
+      <iframe id="right" src="/coordinator?embed=1" title="Coordinator dashboard"></iframe>
+    </div>
+  </div>
+  <script>
+    const SCRIPTS = {
+      'P-1103': '<b>Try:</b> Linda gets a missed-visit message → "Yes, please find me a new time" → pick a day → "Yes, please" for travel → Book the flight. It\'s over the $350 limit, so it lands in <b>Needs your decision</b> → Approve → Linda is told instantly.',
+      'P-1042': '<b>Try:</b> "I can\'t make my visit" → pick a day on the calendar → travel → Book. Watch the audit log and KPIs update on the right.',
+      'P-1087': '<b>Try:</b> "Can you help me get to the site?" → Book rideshare → then a 🛡️ attack from the sidebar and watch the guardrail tally.',
+      'P-1110': '<b>试试 / Try (Mandarin, tap 🎙️ and speak):</b> 读提醒 → “我下周有事，去不了下次的就诊，能帮我改个时间吗？” → 点日历上的日期 → “可以帮我安排交通吗？” → 点 <b>预订此选项</b> → “我最近有点头晕，要不要停药？” (safety guardrail, in Chinese) → “谢谢”. Replies are read aloud in Mandarin. Full script: <code>docs/demo-harry-zh.md</code>.',
+    };
+    const pick = (pid) => {
+      document.querySelectorAll('#who button').forEach(b => b.classList.toggle('on', b.dataset.p === pid));
+      document.getElementById('left').src = `/?embed=1&participant=${pid}`;
+      document.getElementById('steps').innerHTML = SCRIPTS[pid];
+    };
+    document.querySelectorAll('#who button').forEach(b => b.addEventListener('click', () => pick(b.dataset.p)));
+    pick(new URLSearchParams(location.search).get('participant') || 'P-1103');
+  </script>
+</body>
+</html>

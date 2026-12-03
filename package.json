@@ -10,7 +10,8 @@
     "demo": "ts-node src/demo.ts",
     "serve": "ts-node src/server.ts",
     "test": "jest --forceExit",
-    "record": "node scripts/recordDemo.js"
+    "record": "node scripts/recordDemo.js",
+    "eval": "ts-node src/evals/runEvals.ts"
   },
   "dependencies": {
     "@ibm-cloud/watsonx-ai": "^1.1.2",

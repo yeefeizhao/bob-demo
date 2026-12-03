@@ -171,9 +171,10 @@ describe('getTravelOptions', () => {
       requiresHotel: false,
     });
 
-    // P-1042 has 45 min estimated travel → transit
-    expect(result.options).toHaveLength(1);
+    // P-1042 has 45 min estimated travel → transit recommended, alternatives listed after
+    expect(result.options.map((o) => o.optionId)).toEqual(['opt-transit', 'opt-rideshare', 'opt-own-vehicle']);
     expect(result.options[0].transportMode).toBe('transit');
+    expect(result.options[0].recommended).toBe(true);
     expect(result.options[0].hotelCostUsd).toBe(0);
     expect(result.options[0].totalCostUsd).toBe(result.options[0].estimatedTravelCostUsd);
     expect(result.message).toContain('present these options');
@@ -368,5 +369,57 @@ describe('sendReminder', () => {
     expect(result.sent).toBe(true);
     expect(result.channel).toBe('sms');
     expect(result.message).toContain('SMS');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Spending cap, reimbursement preview, shared store
+// ---------------------------------------------------------------------------
+
+describe('spending cap and previews', () => {
+  beforeEach(async () => (await import('../data/seed')).resetStore());
+
+  it('holds travel over the cap for coordinator approval instead of booking', async () => {
+    const { approvals, travelBookings } = await import('../data/seed');
+    const r = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', optionId: 'opt-flight', requiresHotel: true, humanConfirmed: true });
+    expect(r).toMatchObject({ travelBooked: false, pendingCoordinatorApproval: true, estimatedCostUsd: 540 });
+    expect(r.confirmationCodes).toHaveLength(0);
+    expect(approvals[0]).toMatchObject({ kind: 'travel', status: 'pending', amountUsd: 540 });
+    expect(travelBookings[0].status).toBe('pending_approval');
+  });
+
+  it("holds Linda's flight for approval even without a hotel; rideshare stays under the cap", () => {
+    const flight = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', optionId: 'opt-flight', requiresHotel: false, humanConfirmed: true });
+    expect(flight).toMatchObject({ pendingCoordinatorApproval: true, estimatedCostUsd: 390 });
+    const ride = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-02', optionId: 'opt-rideshare', requiresHotel: false, humanConfirmed: true });
+    expect(ride).toMatchObject({ travelBooked: true, estimatedCostUsd: 300 });
+  });
+
+  it('books an under-cap option by optionId and records it', async () => {
+    const { travelBookings } = await import('../data/seed');
+    const r = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', optionId: 'opt-own-vehicle', requiresHotel: true, humanConfirmed: true });
+    expect(r.travelBooked).toBe(true);
+    expect(r.optionId).toBe('opt-own-vehicle');
+    expect(travelBookings[0]).toMatchObject({ status: 'booked', optionId: 'opt-own-vehicle' });
+  });
+
+  it('previews a reimbursement without filing it', async () => {
+    const { previewReimbursement } = await import('./index');
+    const r = previewReimbursement({ participantId: 'P-1042', visitId: 'V-1042-04', milesDriven: 10, otherExpenseUsd: 24, expenseDescription: 'Parking' });
+    expect(r.totalUsd).toBeCloseTo(30.7, 2);
+    expect(r.breakdown.map((b) => b.label)).toEqual(['10 miles × $0.67', 'Parking']);
+    expect(reimbursements).toHaveLength(0);
+  });
+
+  it('holds an over-cap claim as pending', () => {
+    const r = trackReimbursement({ participantId: 'P-1042', visitId: 'V-1042-04', hotelNights: 3 });
+    expect(r.status).toBe('pending');
+    expect(r.approvalId).toMatch(/^APR-/);
+  });
+
+  it('records reminders in the shared store', async () => {
+    const { reminders } = await import('../data/seed');
+    sendReminder({ participantId: 'P-1042', visitId: 'V-1042-04', channel: 'sms', daysBeforeVisit: 1 });
+    expect(reminders[0]).toMatchObject({ channel: 'sms', source: 'agent' });
   });
 });

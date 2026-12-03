@@ -2,7 +2,7 @@
  * @file tools/index.ts
  * Agent tool implementations for the Clinical Trial Retention Agent.
  * Each tool corresponds to one discrete action the agent can take.
- * All state mutations operate on in-memory seed data for the prototype.
+ * All state mutations operate on the in-memory store in data/seed.ts.
  */
 
 import { v4 as uuidv4 } from 'uuid';
@@ -16,12 +16,17 @@ import {
   GetTravelOptionsOutput,
   ConfirmTravelInput,
   ConfirmTravelOutput,
+  PreviewReimbursementInput,
+  PreviewReimbursementOutput,
   TrackReimbursementInput,
   TrackReimbursementOutput,
   EscalateToCoordinatorInput,
   EscalateToCoordinatorOutput,
   SendReminderInput,
   SendReminderOutput,
+  TravelOption,
+  Trial,
+  TransportMode,
 } from '../types';
 import {
   PARTICIPANTS,
@@ -29,22 +34,24 @@ import {
   rescheduleCount,
   reimbursements,
   escalations,
+  travelBookings,
+  reminders,
+  approvals,
 } from '../data/seed';
 
 // ---------------------------------------------------------------------------
-// Helper
+// Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Parses an ISO-8601 date or datetime string to a plain date string (YYYY-MM-DD).
- */
+/** Parses an ISO-8601 date or datetime string to a plain date string (YYYY-MM-DD). */
 function toDateString(iso: string): string {
   return iso.substring(0, 10);
 }
 
-/**
- * Returns the visit record for a participant, or throws if not found.
- */
+const code = (prefix: string) => `${prefix}-${uuidv4().substring(0, 8).toUpperCase()}`;
+const money = (n: number) => Math.round(n * 100) / 100;
+
+/** Returns the visit record for a participant, or throws if not found. */
 function findVisit(participantId: string, visitId: string) {
   const participant = PARTICIPANTS[participantId];
   if (!participant) throw new Error(`Participant ${participantId} not found`);
@@ -57,6 +64,8 @@ function findVisit(participantId: string, visitId: string) {
 
   return { participant, visit, trial };
 }
+
+const HOTEL_NAME = 'Holiday Inn Express Midtown Manhattan';
 
 // ---------------------------------------------------------------------------
 // Tool 1 – Check visit window
@@ -98,53 +107,49 @@ export function checkVisitWindow(input: CheckVisitWindowInput): CheckVisitWindow
 // ---------------------------------------------------------------------------
 
 /**
- * Reschedules a visit to a new date/time, updates in-memory state,
+ * Reschedules a visit to a new date/time, updates the store,
  * and returns a confirmation code.
  */
 export function rescheduleVisit(input: RescheduleVisitInput): RescheduleVisitOutput {
   const { visit, trial } = findVisit(input.participantId, input.visitId);
   const key = `${input.participantId}:${input.visitId}`;
   const used = rescheduleCount[key] ?? 0;
+  const fail = (message: string): RescheduleVisitOutput => ({
+    success: false,
+    newVisitDateTime: input.newDateTime,
+    confirmationCode: '',
+    message,
+  });
 
   if (used >= trial.maxReschedulesPerVisit) {
-    return {
-      success: false,
-      newVisitDateTime: input.newDateTime,
-      confirmationCode: '',
-      message: `Cannot reschedule: maximum reschedules (${trial.maxReschedulesPerVisit}) already used for visit ${input.visitId}.`,
-    };
+    return fail(
+      `Cannot reschedule: maximum reschedules (${trial.maxReschedulesPerVisit}) already used for visit ${input.visitId}.`
+    );
   }
-
-  // Check proposed date is in the future and within window
   const proposed = toDateString(input.newDateTime);
   if (proposed < today()) {
-    return {
-      success: false,
-      newVisitDateTime: input.newDateTime,
-      confirmationCode: '',
-      message: `Cannot reschedule: ${proposed} has already passed (today is ${today()}).`,
-    };
+    return fail(`Cannot reschedule: ${proposed} has already passed (today is ${today()}).`);
   }
   if (proposed < visit.window.earliestDate || proposed > visit.window.latestDate) {
-    return {
-      success: false,
-      newVisitDateTime: input.newDateTime,
-      confirmationCode: '',
-      message: `Cannot reschedule: ${proposed} is outside the protocol window (${visit.window.earliestDate} – ${visit.window.latestDate}). An escalation to the coordinator is recommended.`,
-    };
+    return fail(
+      `Cannot reschedule: ${proposed} is outside the protocol window (${visit.window.earliestDate} – ${visit.window.latestDate}). An escalation to the coordinator is recommended.`
+    );
   }
 
-  // Apply change
-  visit.scheduledDateTime = input.newDateTime;
+  // A bare date keeps the visit's original time of day.
+  const newDateTime = input.newDateTime.length === 10
+    ? `${input.newDateTime}${visit.scheduledDateTime.slice(10) || 'T09:00:00'}`
+    : input.newDateTime;
+  visit.scheduledDateTime = newDateTime;
   visit.status = 'rescheduled';
   rescheduleCount[key] = used + 1;
 
-  const confirmationCode = `RSC-${uuidv4().substring(0, 8).toUpperCase()}`;
+  const confirmationCode = code('RSC');
   return {
     success: true,
-    newVisitDateTime: input.newDateTime,
+    newVisitDateTime: newDateTime,
     confirmationCode,
-    message: `Visit ${input.visitId} successfully rescheduled to ${input.newDateTime}. Confirmation: ${confirmationCode}. Reason logged: "${input.reason}".`,
+    message: `Visit ${input.visitId} successfully rescheduled to ${newDateTime}. Confirmation: ${confirmationCode}. Reason logged: "${input.reason}".`,
   };
 }
 
@@ -152,25 +157,72 @@ export function rescheduleVisit(input: RescheduleVisitInput): RescheduleVisitOut
 // Tool 3a – Get travel options (read-only, no booking)
 // ---------------------------------------------------------------------------
 
-/** Shared cost calculation helper reused by both travel tools. */
-function computeTravelCosts(
-  estimatedTravelMinutes: number,
-  hotelRateUsd: number,
-  requiresHotel: boolean
-) {
-  const mode =
-    estimatedTravelMinutes > 180
-      ? ('flight' as const)
-      : estimatedTravelMinutes > 60
-        ? ('rideshare' as const)
-        : ('transit' as const);
+/** The mode we recommend first, by one-way travel time. */
+function recommendedMode(minutes: number): TransportMode {
+  return minutes > 180 ? 'flight' : minutes > 60 ? 'rideshare' : 'transit';
+}
 
-  const distanceMiles = Math.round((estimatedTravelMinutes / 60) * 30); // rough 30 mph avg
-  const travelCostUsd =
-    mode === 'flight' ? 250 : mode === 'rideshare' ? Math.round(distanceMiles * 2.5) : 5;
-  const hotelCostUsd = requiresHotel ? hotelRateUsd : 0;
+/**
+ * All travel options for a visit, recommended first. Costs are round-trip
+ * estimates; the recommended option keeps the prototype's original pricing.
+ */
+export function buildTravelOptions(minutes: number, trial: Trial, requiresHotel: boolean): TravelOption[] {
+  const miles = Math.round((minutes / 60) * 30); // rough 30 mph average
+  const hotelCostUsd = requiresHotel ? trial.hotelRateUsd : 0;
+  const rec = recommendedMode(minutes);
 
-  return { mode, travelCostUsd, hotelCostUsd };
+  const candidates: Array<Omit<TravelOption, 'hotelCostUsd' | 'totalCostUsd' | 'recommended' | 'hotelName'>> = [];
+  if (minutes <= 150) {
+    candidates.push({
+      optionId: 'opt-transit',
+      transportMode: 'transit',
+      label: minutes <= 60 ? 'Subway / bus (MetroCard provided)' : 'Regional rail + subway',
+      durationMinutes: Math.round(minutes * 1.25),
+      estimatedTravelCostUsd: minutes <= 60 ? 5 : Math.round(miles * 0.6),
+    });
+  }
+  if (minutes <= 240) {
+    candidates.push({
+      optionId: 'opt-rideshare',
+      transportMode: 'rideshare',
+      label: 'Rideshare, door to door',
+      durationMinutes: minutes,
+      estimatedTravelCostUsd: Math.round(miles * 2.5),
+    });
+    candidates.push({
+      optionId: 'opt-own-vehicle',
+      transportMode: 'own_vehicle',
+      label: `Drive yourself (mileage reimbursed at $${trial.mileageRateUsd}/mi)`,
+      durationMinutes: minutes,
+      estimatedTravelCostUsd: money(miles * 2 * trial.mileageRateUsd),
+    });
+  }
+  if (minutes > 180) {
+    candidates.push({
+      optionId: 'opt-flight',
+      transportMode: 'flight',
+      label: 'Round-trip flight + airport transfers',
+      durationMinutes: Math.round(minutes * 0.6),
+      estimatedTravelCostUsd: 390, // over the $350 cap on its own: the demo's coordinator-approval path
+    });
+  }
+
+  return candidates
+    .map((c) => ({
+      ...c,
+      recommended: c.transportMode === rec,
+      hotelCostUsd,
+      totalCostUsd: money(c.estimatedTravelCostUsd + hotelCostUsd),
+      ...(requiresHotel ? { hotelName: HOTEL_NAME } : {}),
+    }))
+    .sort((a, b) => Number(b.recommended) - Number(a.recommended));
+}
+
+/** Total booked (or pending) travel spend for one visit. */
+function travelSpend(participantId: string, visitId: string): number {
+  return travelBookings
+    .filter((b) => b.participantId === participantId && b.visitId === visitId && b.status !== 'rejected')
+    .reduce((sum, b) => sum + b.costUsd, 0);
 }
 
 /**
@@ -179,31 +231,18 @@ function computeTravelCosts(
  */
 export function getTravelOptions(input: GetTravelOptionsInput): GetTravelOptionsOutput {
   const { participant, visit, trial } = findVisit(input.participantId, input.visitId);
-  const { mode, travelCostUsd, hotelCostUsd } = computeTravelCosts(
-    visit.estimatedTravelMinutes,
-    trial.hotelRateUsd,
-    input.requiresHotel
-  );
-
-  const hotelName = input.requiresHotel ? 'Holiday Inn Express Midtown Manhattan' : undefined;
-  const totalCostUsd = travelCostUsd + hotelCostUsd;
-
-  const option = {
-    transportMode: mode,
-    estimatedTravelCostUsd: travelCostUsd,
-    hotelCostUsd,
-    totalCostUsd,
-    ...(hotelName ? { hotelName } : {}),
-  };
+  const options = buildTravelOptions(visit.estimatedTravelMinutes, trial, !!input.requiresHotel);
+  const date = toDateString(input.visitDateTime || visit.scheduledDateTime);
+  const remaining = Math.max(0, trial.spendingCapUsd - travelSpend(input.participantId, input.visitId));
 
   return {
-    options: [option],
+    options,
+    spendingCapUsd: trial.spendingCapUsd,
     message:
-      `Travel options for ${participant.firstName} ${participant.lastName} to ${visit.siteLocation} ` +
-      `on ${toDateString(input.visitDateTime)}: ` +
-      `${mode} ($${travelCostUsd})` +
-      (input.requiresHotel ? `, hotel "${hotelName}" ($${hotelCostUsd}/night)` : '') +
-      `. Total estimated cost: $${totalCostUsd}. ` +
+      `Travel options for ${participant.firstName} ${participant.lastName} to ${visit.siteLocation} on ${date}: ` +
+      options.map((o) => `${o.optionId} = ${o.label}, $${o.totalCostUsd}${o.recommended ? ' (recommended)' : ''}`).join('; ') +
+      `. The study covers up to $${remaining} for this visit without coordinator approval; ` +
+      `anything above that is sent to the coordinator. ` +
       `Please present these options to the participant and await their confirmation before booking.`,
   };
 }
@@ -214,13 +253,14 @@ export function getTravelOptions(input: GetTravelOptionsInput): GetTravelOptions
 
 /**
  * Books the selected travel option after explicit human confirmation.
- * Requires humanConfirmed=true; returns an error if confirmation is missing.
+ * Over the spending cap, the booking is held for coordinator approval instead.
  */
 export function confirmTravel(input: ConfirmTravelInput): ConfirmTravelOutput {
+  const fallbackMode: TransportMode = input.transportMode ?? 'transit';
   if (!input.humanConfirmed) {
     return {
       travelBooked: false,
-      transportMode: input.transportMode,
+      transportMode: fallbackMode,
       estimatedCostUsd: 0,
       hotelBooked: false,
       confirmationCodes: [],
@@ -229,65 +269,200 @@ export function confirmTravel(input: ConfirmTravelInput): ConfirmTravelOutput {
   }
 
   const { participant, visit, trial } = findVisit(input.participantId, input.visitId);
-  const { travelCostUsd, hotelCostUsd } = computeTravelCosts(
-    visit.estimatedTravelMinutes,
-    trial.hotelRateUsd,
-    input.requiresHotel
-  );
-  const totalCostUsd = travelCostUsd + hotelCostUsd;
+  const options = buildTravelOptions(visit.estimatedTravelMinutes, trial, !!input.requiresHotel);
+  const option =
+    options.find((o) => o.optionId === input.optionId) ??
+    options.find((o) => o.transportMode === input.transportMode) ??
+    // Modes we don't list for this distance are still bookable at the base estimate.
+    (input.transportMode
+      ? buildTravelOptions(30, trial, !!input.requiresHotel).find((o) => o.transportMode === input.transportMode)
+      : undefined) ??
+    options[0];
 
-  const travelCode = `TRV-${uuidv4().substring(0, 8).toUpperCase()}`;
-  const hotelCode = input.requiresHotel ? `HTL-${uuidv4().substring(0, 8).toUpperCase()}` : null;
-  const confirmationCodes = [travelCode, ...(hotelCode ? [hotelCode] : [])];
-  const hotelName = input.requiresHotel ? 'Holiday Inn Express Midtown Manhattan' : undefined;
+  const totalCostUsd = option.totalCostUsd;
+  const hotelName = input.requiresHotel ? HOTEL_NAME : undefined;
+  const date = toDateString(input.visitDateTime || visit.scheduledDateTime);
+  const spent = travelSpend(input.participantId, input.visitId);
+  const bookingId = code('BKG');
+  const createdAt = new Date().toISOString();
+
+  if (spent + totalCostUsd > trial.spendingCapUsd) {
+    const approvalId = code('APR');
+    travelBookings.push({
+      bookingId,
+      participantId: input.participantId,
+      visitId: input.visitId,
+      optionId: option.optionId,
+      transportMode: option.transportMode,
+      costUsd: totalCostUsd,
+      hotelName,
+      confirmationCodes: [],
+      status: 'pending_approval',
+      createdAt,
+    });
+    approvals.push({
+      approvalId,
+      participantId: input.participantId,
+      visitId: input.visitId,
+      kind: 'travel',
+      refId: bookingId,
+      amountUsd: totalCostUsd,
+      summary: `${option.label}${hotelName ? ' + hotel' : ''} on ${date}`,
+      status: 'pending',
+      createdAt,
+    });
+    return {
+      travelBooked: false,
+      pendingCoordinatorApproval: true,
+      approvalId,
+      bookingId,
+      optionId: option.optionId,
+      transportMode: option.transportMode,
+      estimatedCostUsd: totalCostUsd,
+      hotelBooked: false,
+      hotelName,
+      confirmationCodes: [],
+      message:
+        `$${totalCostUsd} is above the $${trial.spendingCapUsd} per-visit limit the agent can approve, ` +
+        `so the booking was sent to the coordinator for approval (request ${approvalId}). ` +
+        `Nothing is booked yet; the participant will be notified of the decision.`,
+    };
+  }
+
+  const confirmationCodes = [code('TRV'), ...(input.requiresHotel ? [code('HTL')] : [])];
+  travelBookings.push({
+    bookingId,
+    participantId: input.participantId,
+    visitId: input.visitId,
+    optionId: option.optionId,
+    transportMode: option.transportMode,
+    costUsd: totalCostUsd,
+    hotelName,
+    confirmationCodes,
+    status: 'booked',
+    createdAt,
+  });
 
   return {
     travelBooked: true,
-    transportMode: input.transportMode,
+    bookingId,
+    optionId: option.optionId,
+    transportMode: option.transportMode,
     estimatedCostUsd: totalCostUsd,
-    hotelBooked: input.requiresHotel,
+    hotelBooked: !!input.requiresHotel,
     hotelName,
     confirmationCodes,
     message:
       `Travel confirmed for ${participant.firstName} ${participant.lastName}: ` +
-      `${input.transportMode} to ${visit.siteLocation} on ${toDateString(input.visitDateTime)}. ` +
+      `${option.label} to ${visit.siteLocation} on ${date}. ` +
       `Estimated cost: $${totalCostUsd}. Codes: ${confirmationCodes.join(', ')}.`,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Tool 4 – Track reimbursement
+// Tool 4a – Preview reimbursement (read-only)
+// ---------------------------------------------------------------------------
+
+function reimbursementBreakdown(input: TrackReimbursementInput, trial: Trial) {
+  const breakdown: Array<{ label: string; amountUsd: number }> = [];
+  if (input.milesDriven) {
+    breakdown.push({
+      label: `${input.milesDriven} miles × $${trial.mileageRateUsd}`,
+      amountUsd: money(input.milesDriven * trial.mileageRateUsd),
+    });
+  }
+  if (input.hotelNights) {
+    breakdown.push({
+      label: `${input.hotelNights} hotel night(s) × $${trial.hotelRateUsd}`,
+      amountUsd: money(input.hotelNights * trial.hotelRateUsd),
+    });
+  }
+  if (input.otherExpenseUsd) {
+    breakdown.push({ label: input.expenseDescription || 'Receipted expense', amountUsd: money(input.otherExpenseUsd) });
+  }
+  const totalUsd = money(breakdown.reduce((s, b) => s + b.amountUsd, 0));
+  return { breakdown, totalUsd };
+}
+
+/**
+ * Calculates what a reimbursement claim would pay, without filing it.
+ * Show this to the participant and get their approval before trackReimbursement.
+ */
+export function previewReimbursement(input: PreviewReimbursementInput): PreviewReimbursementOutput {
+  const { trial } = findVisit(input.participantId, input.visitId);
+  const { breakdown, totalUsd } = reimbursementBreakdown(input, trial);
+  const requiresCoordinatorApproval = totalUsd > trial.spendingCapUsd;
+  return {
+    breakdown,
+    totalUsd,
+    requiresCoordinatorApproval,
+    inputs: {
+      milesDriven: input.milesDriven,
+      hotelNights: input.hotelNights,
+      otherExpenseUsd: input.otherExpenseUsd,
+      expenseDescription: input.expenseDescription,
+    },
+    message:
+      `Reimbursement preview: ${breakdown.map((b) => `${b.label} = $${b.amountUsd.toFixed(2)}`).join('; ') || 'nothing to claim'}. ` +
+      `Total $${totalUsd.toFixed(2)}.` +
+      (requiresCoordinatorApproval ? ` This is over the $${trial.spendingCapUsd} limit, so it will need coordinator approval.` : '') +
+      ' Nothing has been filed. Ask the participant to confirm before submitting.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tool 4b – Track reimbursement
 // ---------------------------------------------------------------------------
 
 /**
- * Submits a reimbursement request for a completed or rescheduled visit
- * and records it in the in-memory ledger.
+ * Submits a reimbursement request and records it in the ledger. Claims over
+ * the spending cap are held as "pending" for coordinator approval.
  */
 export function trackReimbursement(input: TrackReimbursementInput): TrackReimbursementOutput {
   const { trial } = findVisit(input.participantId, input.visitId);
+  const { breakdown, totalUsd: total } = reimbursementBreakdown(input, trial);
 
-  const mileage = (input.milesDriven ?? 0) * trial.mileageRateUsd;
-  const hotel = (input.hotelNights ?? 0) * trial.hotelRateUsd;
-  const total = Math.round((mileage + hotel) * 100) / 100;
-
-  const reimbursementId = `RMB-${uuidv4().substring(0, 8).toUpperCase()}`;
+  const reimbursementId = code('RMB');
   const submittedAt = new Date().toISOString();
+  const needsApproval = total > trial.spendingCapUsd;
+  const status = needsApproval ? 'pending' : 'submitted';
+  const description = breakdown.map((b) => b.label).join(', ') || 'No expenses';
 
   reimbursements.push({
     reimbursementId,
     participantId: input.participantId,
     visitId: input.visitId,
-    status: 'submitted',
+    status,
     amountUsd: total,
     submittedAt,
+    description,
   });
+
+  let approvalId: string | undefined;
+  if (needsApproval) {
+    approvalId = code('APR');
+    approvals.push({
+      approvalId,
+      participantId: input.participantId,
+      visitId: input.visitId,
+      kind: 'reimbursement',
+      refId: reimbursementId,
+      amountUsd: total,
+      summary: description,
+      status: 'pending',
+      createdAt: submittedAt,
+    });
+  }
 
   return {
     reimbursementId,
-    status: 'submitted',
+    status,
+    approvalId,
     estimatedAmountUsd: total,
     submittedAt,
-    message: `Reimbursement ${reimbursementId} submitted for $${total.toFixed(2)} (${input.milesDriven ?? 0} miles @ $${trial.mileageRateUsd}/mi, ${input.hotelNights ?? 0} hotel night(s) @ $${trial.hotelRateUsd}/night).`,
+    message: needsApproval
+      ? `Reimbursement ${reimbursementId} for $${total.toFixed(2)} is over the $${trial.spendingCapUsd} limit and is waiting for coordinator approval (${approvalId}).`
+      : `Reimbursement ${reimbursementId} submitted for $${total.toFixed(2)} (${description}).`,
   };
 }
 
@@ -304,7 +479,7 @@ export function escalateToCoordinator(
 ): EscalateToCoordinatorOutput {
   const { trial } = findVisit(input.participantId, input.visitId);
 
-  const escalationId = `ESC-${uuidv4().substring(0, 8).toUpperCase()}`;
+  const escalationId = code('ESC');
   const notifiedAt = new Date().toISOString();
 
   escalations.push({
@@ -314,6 +489,7 @@ export function escalateToCoordinator(
     reason: input.reason,
     urgency: input.urgency,
     notifiedAt,
+    status: 'open',
   });
 
   return {
@@ -329,25 +505,30 @@ export function escalateToCoordinator(
 // ---------------------------------------------------------------------------
 
 /**
- * Sends a visit reminder to the participant via email or SMS.
+ * Sends a visit reminder to the participant via email or SMS (simulated).
+ * `source` distinguishes agent-requested reminders from proactive outreach.
  */
-export function sendReminder(input: SendReminderInput): SendReminderOutput {
+export function sendReminder(
+  input: SendReminderInput,
+  source: 'agent' | 'outreach' = 'agent'
+): SendReminderOutput {
   const { participant, visit } = findVisit(input.participantId, input.visitId);
 
   const address =
     input.channel === 'email' ? participant.contactEmail : participant.contactPhone;
-
   const sentAt = new Date().toISOString();
+  const message = `${input.channel.toUpperCase()} reminder sent to ${address} (${input.daysBeforeVisit} day(s) before visit ${visit.visitId}).`;
 
-  // In the prototype, just simulate sending
-  console.log(
-    `[Reminder] Sending ${input.channel} to ${address}: Visit ${visit.visitId} in ${input.daysBeforeVisit} day(s) at ${visit.scheduledDateTime}.`
-  );
-
-  return {
-    sent: true,
+  reminders.push({
+    reminderId: code('RMD'),
+    participantId: input.participantId,
+    visitId: input.visitId,
     channel: input.channel,
+    daysBeforeVisit: input.daysBeforeVisit,
     sentAt,
-    message: `${input.channel.toUpperCase()} reminder sent to ${address} (${input.daysBeforeVisit} day(s) before visit ${visit.visitId}).`,
-  };
+    source,
+    message,
+  });
+
+  return { sent: true, channel: input.channel, sentAt, message };
 }

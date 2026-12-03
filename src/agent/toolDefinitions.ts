@@ -85,7 +85,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
             description: 'Whether the participant needs a hotel night',
           },
         },
-        required: ['participantId', 'visitId', 'visitDateTime', 'requiresHotel'],
+        required: ['participantId', 'visitId', 'requiresHotel'],
         additionalProperties: false,
       },
     },
@@ -95,22 +95,27 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     function: {
       name: 'confirmTravel',
       description:
-        'Books the selected travel option ONLY after the human participant has explicitly approved ' +
-        'the options returned by getTravelOptions. Set humanConfirmed=true only when the participant ' +
-        'has confirmed in this conversation. Never set humanConfirmed=true autonomously.',
+        'Books the travel option the participant explicitly approved from getTravelOptions. Pass its ' +
+        'optionId. Set humanConfirmed=true only when the participant has said yes in this conversation; ' +
+        'never autonomously. If the cost is over the study limit the booking is sent to the coordinator ' +
+        'for approval instead — tell the participant that nothing is booked yet.',
       parameters: {
         type: 'object',
         properties: {
           participantId: { type: 'string' },
           visitId: { type: 'string' },
-          visitDateTime: {
+          optionId: {
             type: 'string',
-            description: 'Confirmed visit date and time in ISO-8601 format',
+            description: 'optionId of the option the participant approved, e.g. "opt-rideshare"',
           },
           transportMode: {
             type: 'string',
             enum: ['rideshare', 'transit', 'own_vehicle', 'flight'],
-            description: 'The transport mode the participant selected from the presented options',
+            description: 'Transport mode of the approved option',
+          },
+          visitDateTime: {
+            type: 'string',
+            description: 'Confirmed visit date and time in ISO-8601 format',
           },
           requiresHotel: {
             type: 'boolean',
@@ -123,14 +128,41 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
               'to the travel options presented in this conversation.',
           },
         },
-        required: [
-          'participantId',
-          'visitId',
-          'visitDateTime',
-          'transportMode',
-          'requiresHotel',
-          'humanConfirmed',
-        ],
+        required: ['participantId', 'visitId', 'optionId', 'requiresHotel', 'humanConfirmed'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'previewReimbursement',
+      description:
+        'Calculates what a reimbursement claim would pay (itemised) WITHOUT filing it. Always call this ' +
+        'first, show the breakdown to the participant and ask them to confirm before trackReimbursement.',
+      parameters: {
+        type: 'object',
+        properties: {
+          participantId: { type: 'string' },
+          visitId: { type: 'string' },
+          milesDriven: {
+            type: 'number',
+            description: 'Round-trip miles the participant drove (if they drove)',
+          },
+          hotelNights: {
+            type: 'number',
+            description: 'Number of hotel nights to reimburse',
+          },
+          otherExpenseUsd: {
+            type: 'number',
+            description: 'Amount of another receipted expense (parking, taxi, tolls, meal) in USD',
+          },
+          expenseDescription: {
+            type: 'string',
+            description: 'What the other expense was, e.g. "Parking at NYU Langone"',
+          },
+        },
+        required: ['participantId', 'visitId'],
         additionalProperties: false,
       },
     },
@@ -140,7 +172,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     function: {
       name: 'trackReimbursement',
       description:
-        'Submits a reimbursement request for mileage and/or hotel costs after a visit.',
+        'Files a reimbursement claim. Only call after previewReimbursement was shown and the participant ' +
+        'explicitly confirmed, using exactly the same amounts. Claims over the study limit go to the ' +
+        'coordinator for approval.',
       parameters: {
         type: 'object',
         properties: {
@@ -148,11 +182,19 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           visitId: { type: 'string' },
           milesDriven: {
             type: 'number',
-            description: 'Miles driven by the participant (if driving own vehicle)',
+            description: 'Round-trip miles the participant drove (if they drove)',
           },
           hotelNights: {
             type: 'number',
             description: 'Number of hotel nights to reimburse',
+          },
+          otherExpenseUsd: {
+            type: 'number',
+            description: 'Amount of another receipted expense (parking, taxi, tolls, meal) in USD',
+          },
+          expenseDescription: {
+            type: 'string',
+            description: 'What the other expense was, e.g. "Parking at NYU Langone"',
           },
         },
         required: ['participantId', 'visitId'],
