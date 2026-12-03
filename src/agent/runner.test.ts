@@ -31,7 +31,7 @@ describe('runTurn', () => {
     await runTurn('Hello', context, history, makeStubLlm({ content: 'Hi there!' }));
 
     expect(history[0].role).toBe('system');
-    expect(history[0].content).toContain('Clinical Trial Retention Agent');
+    expect(history[0].content).toContain('You are Tendly');
   });
 
   it('does not duplicate system message on subsequent turns', async () => {

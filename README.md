@@ -1,4 +1,6 @@
-# Clinical Trial Retention Agent — Prototype
+# Tendly — Clinical Trial Retention Agent (Prototype)
+
+*Every visit, taken care of.*
 
 > NYU Stern × IBM watsonx AI Labs Capstone — Orange Team
 

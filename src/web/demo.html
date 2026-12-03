@@ -3,32 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Split-screen demo — Clinical Trial Retention Agent</title>
+  <title>Tendly · Split-screen demo</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: "Inter", system-ui, sans-serif; background: #0f172a; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; }
+    body { font-family: "Inter", system-ui, sans-serif; background: #102a33; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; }
     .bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap; }
     .bar h1 { font-size: 14px; font-weight: 700; color: #fff; }
-    .bar p { font-size: 12px; color: #94a3b8; }
+    .bar p { font-size: 12px; color: #93a1a6; }
     .spacer { flex: 1; }
-    .who { display: inline-flex; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 3px; }
+    .who { display: inline-flex; background: #16323b; border: 1px solid #334155; border-radius: 10px; padding: 3px; }
     .who button { border: none; background: none; color: #cbd5e1; font: 600 12.5px "Inter", sans-serif; padding: 6px 11px; border-radius: 7px; cursor: pointer; }
-    .who button.on { background: #4f46e5; color: #fff; }
-    .steps { font-size: 12px; color: #cbd5e1; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 7px 11px; max-width: 560px; line-height: 1.45; }
+    .who button.on { background: #0f766e; color: #fff; }
+    .steps { font-size: 12px; color: #cbd5e1; background: #16323b; border: 1px solid #334155; border-radius: 10px; padding: 7px 11px; max-width: 560px; line-height: 1.45; }
     .steps b { color: #fff; }
     .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 10px; padding: 0 10px 10px; min-height: 0; }
-    .pane { display: flex; flex-direction: column; min-height: 0; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
-    .pane-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 7px 12px; background: #1e293b; color: #a5b4fc; display: flex; gap: 8px; align-items: center; }
+    .pane { display: flex; flex-direction: column; min-height: 0; border-radius: 14px; overflow: hidden; background: var(--pane-bg); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+    .pane-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 7px 12px; background: #16323b; color: #7dd3c5; display: flex; gap: 8px; align-items: center; }
     .pane-label.coord { color: #6ee7b7; }
-    iframe { flex: 1; width: 100%; border: 0; background: #f4f6fb; }
+    iframe { flex: 1; width: 100%; border: 0; background: var(--pane-bg); }
+    :root { --pane-bg: #f6f7f4; }
+    :root[data-theme="dark"] { --pane-bg: #0e1b20; color-scheme: dark; }
+    .theme-btn { border: 1px solid #334155; background: #16323b; color: #cbd5e1; border-radius: 10px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
     @media (max-width: 900px) { .panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .steps { display: none; } }
   </style>
 </head>
 <body>
   <div class="bar">
     <div>
-      <h1>⇆ Two sides of one system</h1>
+      <h1><img src="/logo.svg" alt="" width="26" height="26" style="vertical-align:-7px;margin-right:8px;border-radius:7px"><span style="font-weight:800;letter-spacing:-0.03em">Tendly</span> · two sides of one system</h1>
       <p>Participant on the left, site coordinator on the right — both live.</p>
     </div>
     <div class="who" id="who">
@@ -38,6 +43,7 @@
       <button data-p="P-1110">Harry · 中文语音</button>
     </div>
     <div class="spacer"></div>
+    <button class="theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode">🌙</button>
     <div class="steps" id="steps"></div>
   </div>
   <div class="panes">

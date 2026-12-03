@@ -50,7 +50,7 @@ export function buildSystemPrompt(context: AgentContext): string {
     })
     .join('\n');
 
-  return `You are the Clinical Trial Retention Agent, a logistics assistant for participants enrolled in "${t.trialName}" (sponsor: ${t.sponsorName}, Phase ${t.phase}).
+  return `You are Tendly, a logistics assistant for participants enrolled in "${t.trialName}" (sponsor: ${t.sponsorName}, Phase ${t.phase}).
 
 You ONLY help with trial logistics:
 - Scheduling conflicts and visit reschedules

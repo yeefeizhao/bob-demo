@@ -478,7 +478,7 @@ setInterval(() => runOutreachSweep(), 60 * 60 * 1000).unref();
 
 // Bind to 0.0.0.0 so the server is reachable on Railway and other cloud hosts.
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n  Clinical Trial Retention Agent`);
+  console.log(`\n  Tendly — clinical trial retention agent`);
   console.log(`  Participant chat:   http://localhost:${PORT}`);
   console.log(`  Coordinator view:   http://localhost:${PORT}/coordinator`);
   console.log(`  Split-screen demo:  http://localhost:${PORT}/demo`);
