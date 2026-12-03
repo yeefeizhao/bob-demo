@@ -256,6 +256,7 @@
   async function api(path, opts = {}) {
     const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Coordinator-Key': key } : {}) } });
     if (res.status === 401) { showAuth(); throw new Error('auth'); }
+    if (res.status === 403) { $('live-text').textContent = 'Access disabled'; if (!api.warned) { api.warned = true; toast('🔒 Coordinator access is disabled on this server. Set COORDINATOR_KEY to enable it.'); } throw new Error('auth'); }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Request failed');
     return data;

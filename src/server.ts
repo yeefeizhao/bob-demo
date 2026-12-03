@@ -52,6 +52,7 @@ import { buildOverview, decideApproval, resolveEscalation, decideEscalation } fr
 import { extractReceipt, isValidImageDataUrl } from './agent/receipts';
 import { today } from './data/clock';
 import { AgentContext, Language } from './types';
+import { coordinatorAccess } from './auth';
 
 const app = express();
 app.use(express.json({ limit: '8mb' }));
@@ -95,10 +96,23 @@ setInterval(() => {
 }, 5 * 60 * 1000).unref();
 
 /** Requires X-Coordinator-Key when COORDINATOR_KEY is configured. */
+function accessFor(req: Request) {
+  return coordinatorAccess({
+    configuredKey: process.env.COORDINATOR_KEY,
+    providedKey: req.header('x-coordinator-key'),
+    remoteAddress: req.socket.remoteAddress,
+    openDemo: process.env.COORDINATOR_OPEN === 'true',
+  });
+}
+
 function coordinatorAuth(req: Request, res: Response, next: NextFunction) {
-  const key = process.env.COORDINATOR_KEY;
-  if (key && req.header('x-coordinator-key') !== key) {
+  const access = accessFor(req);
+  if (access === 'unauthorized') {
     res.status(401).json({ error: 'Coordinator key required' });
+    return;
+  }
+  if (access === 'disabled') {
+    res.status(403).json({ error: 'Coordinator access is disabled: set COORDINATOR_KEY on the server (or COORDINATOR_OPEN=true for a throwaway demo).' });
     return;
   }
   next();
@@ -199,13 +213,14 @@ function parseChatBody(req: Request, res: Response) {
 // ---------------------------------------------------------------------------
 
 /** Reports which LLM backend is active so the UI can show demo vs live mode. */
-app.get('/api/health', (_req: Request, res: Response) => {
+app.get('/api/health', (req: Request, res: Response) => {
   res.json({
     ok: true,
     llm: llmMode(),
     model: llmModelName(),
     fallback: llmMode() !== 'mock' && process.env.LLM_FALLBACK !== 'false',
     coordinatorKeyRequired: !!process.env.COORDINATOR_KEY,
+    coordinatorAvailable: accessFor(req) !== 'disabled' || !!process.env.COORDINATOR_KEY,
   });
 });
 

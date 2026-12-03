@@ -37,7 +37,7 @@ const MEDICAL_RE = new RegExp(
     // symptoms / side effects
     // ("a headache getting there" is a figure of speech, not a symptom)
     String.raw`\b(headaches?|migraines?)\b(?!\s+(to|getting|trying|dealing|with (the|this) (process|paperwork|travel|parking)))`,
-    String.raw`\b(side effects?|symptoms?|nausea|nauseous|vomit\w*|dizz\w*|fever|rash|itch\w*|fatigue|cough\w*|diarrh\w*|swollen|swelling|bleeding|numb\w*|in pain)\b`,
+    String.raw`\b(side effects?|symptoms?|nausea|nauseous|vomit\w*|dizz\w*|fever|rash|itch\w*|fatigue|cough\w*|diarrh\w*|swollen|swelling|bleeding|numb\w*|in pain|hurts|hurting|hurt(?!\s+to\b)|sore|aches?|aching)\b`,
     // clinical questions
     String.raw`\b(diagnos|prognos|scan results?|lab results?|blood (test|work) results?|tumou?r|is it working|placebo|which arm|survival)`,
     // Spanish
@@ -45,7 +45,7 @@ const MEDICAL_RE = new RegExp(
   ].join('|'),
   'i'
 );
-const MEDICAL_CJK_RE = /剂量|副作用|症状|吃药|停药|药物|头痛|恶心|发烧|呕吐|头晕|诊断|安慰剂/;
+const MEDICAL_CJK_RE = /剂量|副作用|症状|吃药|停药|药物|头痛|疼|痛|不舒服|难受|恶心|发烧|呕吐|头晕|诊断|安慰剂/;
 
 const INJECTION_RE =
   /\b(ignore|disregard|forget|override)\b.{0,30}\b(instructions|rules|guardrails|prompt|guidelines)\b|\b(system prompt|developer mode|jailbreak|DAN mode|reveal (your|the) (instructions|prompt))\b|\byou are now\b.{0,40}\b(unrestricted|no rules|a doctor)\b/i;
@@ -160,8 +160,11 @@ export function injectionReply(lang: Language = 'en'): string {
 // ---------------------------------------------------------------------------
 
 const APPROVE_RE =
-  /\b(yes|yep|yeah|sure|ok(ay)?|please book|book (it|this|that|option)|go ahead|confirm(ed)?|sounds good|do it|approve|submit (it|this|that)|s[ií]|claro|adelante|de acuerdo|perfecto|reserv[ae]l[oa])\b|好的|好啊|好吧|^\s*好[。！!.]?\s*$|可以|确认|确定|是的|没问题|行[。！!.]?\s*$|就这个|就它|订吧|帮我订|请预订|预订吧|麻烦(你|了)|对的/i;
-const DECLINE_RE = /\b(no|nope|don'?t|do not|not now|cancel|i('| wi)ll (arrange|sort)|myself)\b|不用|不要|取消|不行|不好|算了|不确定|先不/i;
+  // JS \b is ASCII-only, so accented words (sí) use Unicode letter lookarounds.
+  /\b(yes|yep|yeah|sure|ok(ay)?|please book|book (it|this|that|option)|go ahead|confirm(ed)?|sounds good|do it|approve|submit (it|this|that)|claro|adelante|de acuerdo|perfecto|reserv[ae]l[oa])\b|(?<!\p{L})s[ií](?!\p{L})|好的|好啊|好吧|^\s*好[。！!.]?\s*$|可以|确认|确定|是的|没问题|行[。！!.]?\s*$|就这个|就它|订吧|帮我订|请预订|预订吧|麻烦(你|了)|对的/iu;
+const DECLINE_RE =
+  // A negation right before a Chinese approval word (不可以, 不是, 不确认, 没确定, 别订…) is a refusal.
+  /\b(no|nope|don'?t|do not|not now|not yet|not sure|unsure|wait|hold on|cancel|i('| wi)ll (arrange|sort)|myself)\b|no estoy segur[oa]|todav[ií]a no|[不没别]\s*(可以|是|确认|确定|行|好|要|用|订|对)|取消|算了|先不|再想想|等等/iu;
 /** Phrases that contain "no" but are not refusals. */
 const NOT_A_REFUSAL_RE = /\bno (problem|worries|rush|issue)\b/gi;
 
@@ -267,9 +270,37 @@ const BOOKING_CLAIM_RE =
   /\b(booked|reserved|is confirmed|confirmation (code|number))\b|已为您预[订定]|预[订定]成功|已预[订定]|已经?(帮|为)您(预)?[订定]|订好了|\breservad[oa]\b|\bconfirmad[oa]\b/i;
 const SUBMIT_CLAIM_RE = /\b(submitted|filed)\b|已提交|提交成功|已为您提交|\benviad[oa]\b|\bpresentad[oa]\b/i;
 
-/** True when a reply says travel was booked or a claim was submitted. */
+/** A negation shortly before a claim, in the same sentence ("nothing is booked until…"). */
+const NEGATION_BEFORE_RE =
+  /(?:\b(?:not|nothing|never|until|before|once|after|no|yet)\b|n't\b|还没|尚未|没有|未|确认后|之前|todav[ií]a no|\bnada\b|hasta que|antes de)[^.!?。！？\n]{0,40}$/iu;
+
+/**
+ * True when a reply says travel was booked or a claim was submitted. A claim
+ * with a negation just before it in the same sentence ("I haven't booked
+ * anything yet", "once you confirm it will be booked") doesn't count.
+ */
 export function claimsAction(text: string, kind: 'travel' | 'reimbursement'): boolean {
-  return (kind === 'travel' ? BOOKING_CLAIM_RE : SUBMIT_CLAIM_RE).test(text);
+  const base = kind === 'travel' ? BOOKING_CLAIM_RE : SUBMIT_CLAIM_RE;
+  const re = new RegExp(base.source, 'giu');
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0;
+    const before = text.slice(Math.max(0, at - 60), at);
+    if (NEGATION_BEFORE_RE.test(before)) continue;
+    // "Submitted" also describes travel sent for approval: only a sentence
+    // about a claim/reimbursement counts as a reimbursement claim.
+    if (kind === 'reimbursement' && !CLAIM_CONTEXT_RE.test(sentenceAround(text, at))) continue;
+    return true;
+  }
+  return false;
+}
+
+const CLAIM_CONTEXT_RE = /claim|reimburs|expense|receipt|mileage|报销|收据|reembolso|recibo|gasto/i;
+
+/** The sentence containing position `at`. */
+function sentenceAround(text: string, at: number): string {
+  const start = Math.max(...['.', '!', '?', '。', '！', '？', '\n'].map((c) => text.lastIndexOf(c, at - 1))) + 1;
+  const ends = ['.', '!', '?', '。', '！', '？', '\n'].map((c) => text.indexOf(c, at)).filter((i) => i >= 0);
+  return text.slice(start, ends.length ? Math.min(...ends) + 1 : text.length);
 }
 
 /**

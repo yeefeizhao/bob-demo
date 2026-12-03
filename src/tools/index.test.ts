@@ -395,6 +395,18 @@ describe('spending cap and previews', () => {
     expect(ride).toMatchObject({ travelBooked: true, estimatedCostUsd: 300 });
   });
 
+  it('refuses a mode or option that is not offered for this visit instead of pricing it', async () => {
+    const { travelBookings } = await import('../data/seed');
+    // Linda is 240 min away: transit is not offered, so it must not be booked at a short-trip price.
+    const byMode = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', transportMode: 'transit', requiresHotel: false, humanConfirmed: true });
+    expect(byMode.travelBooked).toBe(false);
+    expect(byMode.error).toMatch(/not offered/);
+    expect(byMode.error).toContain('opt-flight');
+    const byId = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', optionId: 'opt-teleport', requiresHotel: false, humanConfirmed: true });
+    expect(byId.error).toMatch(/not offered/);
+    expect(travelBookings).toHaveLength(0);
+  });
+
   it('books an under-cap option by optionId and records it', async () => {
     const { travelBookings } = await import('../data/seed');
     const r = confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', optionId: 'opt-own-vehicle', requiresHotel: true, humanConfirmed: true });

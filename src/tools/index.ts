@@ -237,6 +237,7 @@ export function getTravelOptions(input: GetTravelOptionsInput): GetTravelOptions
 
   return {
     options,
+    visitId: visit.visitId,
     spendingCapUsd: trial.spendingCapUsd,
     message:
       `Travel options for ${participant.firstName} ${participant.lastName} to ${visit.siteLocation} on ${date}: ` +
@@ -270,14 +271,23 @@ export function confirmTravel(input: ConfirmTravelInput): ConfirmTravelOutput {
 
   const { participant, visit, trial } = findVisit(input.participantId, input.visitId);
   const options = buildTravelOptions(visit.estimatedTravelMinutes, trial, !!input.requiresHotel);
-  const option =
-    options.find((o) => o.optionId === input.optionId) ??
-    options.find((o) => o.transportMode === input.transportMode) ??
-    // Modes we don't list for this distance are still bookable at the base estimate.
-    (input.transportMode
-      ? buildTravelOptions(30, trial, !!input.requiresHotel).find((o) => o.transportMode === input.transportMode)
-      : undefined) ??
-    options[0];
+  // Only options actually offered for this visit can be booked, at their real
+  // price: an unlisted mode is refused rather than priced with a made-up distance.
+  const option = input.optionId
+    ? options.find((o) => o.optionId === input.optionId)
+    : options.find((o) => o.transportMode === input.transportMode);
+  if (!option) {
+    const offered = options.map((o) => `${o.optionId} (${o.transportMode}, $${o.totalCostUsd})`).join(', ');
+    return {
+      travelBooked: false,
+      transportMode: fallbackMode,
+      estimatedCostUsd: 0,
+      hotelBooked: false,
+      confirmationCodes: [],
+      error: `"${input.optionId ?? input.transportMode}" is not offered for this visit. Offered options: ${offered}. Ask the participant to choose one of these.`,
+      message: 'Nothing was booked.',
+    };
+  }
 
   const totalCostUsd = option.totalCostUsd;
   const hotelName = input.requiresHotel ? HOTEL_NAME : undefined;

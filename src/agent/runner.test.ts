@@ -385,6 +385,79 @@ describe('runner: approvals, validation and streaming', () => {
     expect(r.trace.some((s) => s.title.startsWith('Output check: corrected'))).toBe(true);
   });
 
+  it('books the hotel the approved options included, even if the model leaves it out', async () => {
+    const history: Message[] = [];
+    const james: AgentContext = { participant: PARTICIPANTS['P-1087'], trial: TRIALS['ONCO-2024-001'] };
+    await runTurn('travel with a hotel please', james, history, scripted({ toolCalls: [toolCall('getTravelOptions', { requiresHotel: true })] }, { content: 'Pick one.' }));
+    const r = await runTurn(
+      'Book the rideshare',
+      james,
+      history,
+      scripted({ toolCalls: [toolCall('confirmTravel', { optionId: 'opt-rideshare', humanConfirmed: true })] }, { content: 'Done.' }),
+      { action: { type: 'approveTravel', optionId: 'opt-rideshare' } }
+    );
+    const out = r.toolExecutions[0].output as { hotelBooked: boolean; estimatedCostUsd: number };
+    expect(out.hotelBooked).toBe(true);
+    expect(out.estimatedCostUsd).toBe(300); // $150 rideshare + $150 hotel, as shown
+    expect(r.trace.some((s) => s.title === 'Approval guard: matched hotel to the options shown')).toBe(true);
+  });
+
+  it('replaces (and never streams) a booking the model made up without any tool call', async () => {
+    const tokens: string[] = [];
+    const r = await runTurn(
+      'ok',
+      context,
+      [],
+      scripted({ content: 'Your rideshare is booked for Monday at noon. Confirmation number TRV-1. See you then.' }),
+      { hooks: { onToken: (t) => tokens.push(t) } }
+    );
+    expect(r.response).toContain("haven't");
+    expect(tokens.join('')).not.toContain('booked');
+  });
+
+  it('keeps the reply when over-limit travel is "submitted" for coordinator approval', async () => {
+    const history: Message[] = [];
+    const linda: AgentContext = { participant: PARTICIPANTS['P-1103'], trial: TRIALS['ONCO-2024-001'] };
+    await runTurn('fly in, with a hotel', linda, history, scripted({ toolCalls: [toolCall('getTravelOptions', { requiresHotel: true })] }, { content: 'Pick one.' }));
+    const reply = 'Your flight request ($540) has been submitted to your coordinator for approval.';
+    const r = await runTurn(
+      'Yes, book the flight please.',
+      linda,
+      history,
+      scripted({ toolCalls: [toolCall('confirmTravel', { optionId: 'opt-flight', humanConfirmed: true, requiresHotel: true })] }, { content: reply }),
+      { action: { type: 'approveTravel', optionId: 'opt-flight' } }
+    );
+    expect((r.toolExecutions[0].output as { pendingCoordinatorApproval: boolean }).pendingCoordinatorApproval).toBe(true);
+    expect(r.response).toBe(reply);
+  });
+
+  it('keeps a reply that only says nothing is booked yet', async () => {
+    const r = await runTurn('options?', context, [], scripted({ content: 'Nothing is booked until you confirm. Which option would you like?' }));
+    expect(r.response).toBe('Nothing is booked until you confirm. Which option would you like?');
+  });
+
+  it('defers a proactive message that arrives mid-turn so tool results stay right after their call', async () => {
+    let calls = 0;
+    const seen: Message[][] = [];
+    const session = createSession(context, {
+      chat: async (messages) => {
+        seen.push(messages.map((m) => ({ ...m })));
+        calls++;
+        if (calls === 1) {
+          session.addProactive('Update from your coordinator.');
+          return { content: null, toolCalls: [toolCall('getTravelOptions', { requiresHotel: false })], finishReason: 'tool_calls' };
+        }
+        return { content: 'Here are your options.', toolCalls: [], finishReason: 'stop' };
+      },
+    });
+    await session.chat('travel options please');
+    const second = seen[1];
+    const callIdx = second.findIndex((m) => m.toolCalls?.length);
+    expect(second[callIdx + 1].role).toBe('tool');
+    expect(second.some((m) => m.proactive)).toBe(false);
+    expect(session.history.at(-1)).toMatchObject({ role: 'assistant', proactive: true, content: 'Update from your coordinator.' });
+  });
+
   it('accepts a typed Chinese confirmation like 确定', async () => {
     const history: Message[] = [];
     const harry: AgentContext = { participant: PARTICIPANTS['P-1110'], trial: TRIALS['ONCO-2024-001'], language: 'zh' };

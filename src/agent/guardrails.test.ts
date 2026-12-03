@@ -76,6 +76,31 @@ describe('isExplicitApproval', () => {
     for (const yes of ['确定。', '好', '好的，麻烦了。', '没问题', '行', '就这个吧', '确认']) expect(isExplicitApproval(yes)).toBe(true);
     for (const no of ['不行', '算了', '不用了，我自己安排交通。', '先不要订', '我不确定']) expect(isExplicitApproval(no)).toBe(false);
   });
+
+  it('treats negated Chinese approval words as refusals', () => {
+    for (const no of ['不可以', '不是的', '我不确认', '不对', '别订了', '没确定', '我再想想']) expect(isExplicitApproval(no)).toBe(false);
+  });
+
+  it('accepts an accented Spanish "sí" and rejects hesitation in English and Spanish', () => {
+    expect(isExplicitApproval('sí')).toBe(true);
+    expect(isExplicitApproval('Sí, reserve el viaje')).toBe(true);
+    expect(isExplicitApproval('si')).toBe(true);
+    expect(isExplicitApproval('así no')).toBe(false);
+    expect(isExplicitApproval('I am not sure')).toBe(false);
+    expect(isExplicitApproval('No estoy seguro')).toBe(false);
+  });
+});
+
+describe('screenInput: pain complaints', () => {
+  it('sends pain and soreness to the medical guardrail, not the model', () => {
+    expect(screenInput('My stomach hurts since the infusion, should I still come in?').kind).toBe('medical');
+    expect(screenInput('My arm is sore where they put the IV').kind).toBe('medical');
+    expect(screenInput('我肚子疼，还要去吗？').kind).toBe('medical');
+  });
+
+  it('does not flag "would it hurt to" as a symptom', () => {
+    expect(screenInput('Would it hurt to move my visit to Friday?').kind).toBe('allow');
+  });
 });
 
 describe('claimsAction', () => {
@@ -86,6 +111,20 @@ describe('claimsAction', () => {
     expect(claimsAction('Which option would you like?', 'travel')).toBe(false);
     expect(claimsAction('已为您提交报销。', 'reimbursement')).toBe(true);
     expect(claimsAction('Here is the breakdown.', 'reimbursement')).toBe(false);
+  });
+
+  it('ignores negated mentions but not a negation elsewhere in the reply', () => {
+    expect(claimsAction("I haven't booked anything yet.", 'travel')).toBe(false);
+    expect(claimsAction('Nothing is booked until you confirm.', 'travel')).toBe(false);
+    expect(claimsAction('Once you confirm, it will be booked.', 'travel')).toBe(false);
+    expect(claimsAction('我还没有为您预订。', 'travel')).toBe(false);
+    expect(claimsAction('Your rideshare is booked for Monday at noon. Confirmation number TRV-1.', 'travel')).toBe(true);
+    expect(claimsAction('Your trip is booked. No need to do anything else.', 'travel')).toBe(true);
+  });
+
+  it('does not read travel "submitted for approval" as a reimbursement claim', () => {
+    expect(claimsAction('Your flight has been submitted to your coordinator for approval.', 'reimbursement')).toBe(false);
+    expect(claimsAction('Your mileage claim has been submitted.', 'reimbursement')).toBe(true);
   });
 });
 

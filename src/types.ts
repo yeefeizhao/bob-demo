@@ -132,6 +132,8 @@ export interface TravelOption {
 
 export interface GetTravelOptionsOutput {
   options: TravelOption[];
+  /** The visit these options are priced for. */
+  visitId?: string;
   /** Spend above this needs coordinator approval. */
   spendingCapUsd: number;
   message: string;
@@ -162,6 +164,8 @@ export interface ConfirmTravelOutput {
   hotelName?: string;
   confirmationCodes: string[];
   message: string;
+  /** Set when nothing was booked because the request was invalid. */
+  error?: string;
 }
 
 export interface TrackReimbursementInput {

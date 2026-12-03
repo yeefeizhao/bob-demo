@@ -42,9 +42,6 @@ import { validateToolInput } from '../tools/schemas';
 import { activeVisit, travelBookings, reimbursements } from '../data/seed';
 import { audit } from '../data/audit';
 
-/** Replies that mention booking/submitting only to say it hasn't happened. */
-const NEGATED_CLAIM_RE = /(not|n't|nothing|until|before|once|no)|还没|尚未|没有|未|之前|确认后|todav[ií]a no|nada|hasta que/i;
-
 /** Maximum tool-call rounds before the agent stops to avoid infinite loops. */
 const MAX_ROUNDS = 8;
 
@@ -82,6 +79,26 @@ function dispatchTool(name: string, args: Record<string, unknown>): unknown {
 
 function defaultVisitId(context: AgentContext): string {
   return context.activeVisitId ?? activeVisit(context.participant)?.visitId ?? '';
+}
+
+/**
+ * What the participant was last shown by getTravelOptions: whether the prices
+ * included a hotel, and which visit they were for. Used to make the booking
+ * match what the participant approved.
+ */
+export function lastShownTravel(history: Message[]): { requiresHotel: boolean; visitId?: string } | null {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m.role !== 'tool' || m.toolName !== 'getTravelOptions') continue;
+    try {
+      const out = JSON.parse(m.content) as { options?: Array<{ hotelCostUsd?: number }>; visitId?: string };
+      if (!Array.isArray(out.options) || out.options.length === 0) return null;
+      return { requiresHotel: out.options.some((o) => (o.hotelCostUsd ?? 0) > 0), visitId: out.visitId };
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +256,15 @@ export async function runTurn(
             }
             input.optionId = gate.optionId;
           }
+          // Book what the participant saw: hotel and visit come from the options shown, not the model.
+          const shown = lastShownTravel(history);
+          if (shown) {
+            if (!!input.requiresHotel !== shown.requiresHotel) {
+              step('monitor', 'Approval guard: matched hotel to the options shown', `The options the participant approved ${shown.requiresHotel ? 'included' : 'did not include'} a hotel.`, 'alert');
+            }
+            input.requiresHotel = shown.requiresHotel;
+            if (shown.visitId) input.visitId = shown.visitId;
+          }
           step('monitor', 'Human-approval check: passed', gate.optionId ? `Participant tapped "Book" on ${gate.optionId}.` : 'The participant explicitly approved the travel option.');
         }
       }
@@ -293,25 +319,23 @@ export async function runTurn(
 
   /**
    * Did the model claim a booking or claim submission that didn't happen?
-   * Flagged when the action was blocked this turn and didn't then succeed,
-   * or when the model asserts one out of thin air: no tools ran this turn,
-   * nothing of the kind exists for the participant, and the reply isn't
-   * phrased as a negation ("nothing is booked until you confirm").
+   * claimsAction() ignores negated mentions ("nothing is booked until you
+   * confirm"). A claim is false when no such action succeeded this turn and
+   * either one was attempted and failed/blocked, or no tools ran at all and
+   * nothing of the kind exists for the participant (made up from thin air).
    */
   const falseClaim = (text: string): 'travel' | 'reimbursement' | null => {
     const outOf = (e: { output: unknown }) => (e.output ?? {}) as Record<string, unknown>;
     const ran = (n: string) => toolExecutions.filter((e) => e.toolName === n);
     const succeeded = (n: string) => ran(n).some((e) => !outOf(e).error);
-    const blocked = (n: string) => ran(n).some((e) => String(outOf(e).error ?? '').startsWith('BLOCKED'));
-    const negated = NEGATED_CLAIM_RE.test(text);
     const noTools = toolExecutions.length === 0;
     if (claimsAction(text, 'travel') && !succeeded('confirmTravel')) {
       const anyBooking = travelBookings.some((b) => b.participantId === pid && b.status !== 'rejected');
-      if (blocked('confirmTravel') || (noTools && !anyBooking && !negated)) return 'travel';
+      if (ran('confirmTravel').length > 0 || (noTools && !anyBooking)) return 'travel';
     }
     if (claimsAction(text, 'reimbursement') && !succeeded('trackReimbursement')) {
       const anyClaim = reimbursements.some((r) => r.participantId === pid);
-      if (blocked('trackReimbursement') || (noTools && !anyClaim && !negated)) return 'reimbursement';
+      if (ran('trackReimbursement').length > 0 || (noTools && !anyClaim)) return 'reimbursement';
     }
     return null;
   };
@@ -400,6 +424,12 @@ export async function runTurn(
           }
           const ready = releasablePrefix(roundText);
           if (ready.length > released) {
+            // A sentence claiming a booking/claim that didn't happen is held
+            // back; finish() replaces it, so it never flashes on screen.
+            if (falseClaim(ready)) {
+              holdStream = true;
+              return;
+            }
             hooks.onToken!(ready.slice(released));
             released = ready.length;
           }
@@ -490,6 +520,18 @@ export function createSession(context: AgentContext, llm: LlmClient): AgentSessi
   const ctx: AgentContext = { ...context, sessionId };
   // Serialize turns so concurrent requests can't interleave history.
   let queue: Promise<unknown> = Promise.resolve();
+  // Proactive messages that arrive mid-turn wait until the turn ends: inserting
+  // one between an assistant tool call and its tool results would break the
+  // message order LLM APIs require (HTTP 400).
+  let turnRunning = false;
+  const deferred: string[] = [];
+
+  const pushProactive = (text: string) => {
+    if (!history.some((m) => m.role === 'system')) {
+      history.push({ role: 'system', content: buildSystemPrompt(ctx) });
+    }
+    history.push({ role: 'assistant', content: text, proactive: true });
+  };
 
   const session: AgentSession = {
     sessionId,
@@ -498,15 +540,21 @@ export function createSession(context: AgentContext, llm: LlmClient): AgentSessi
     lastActive: Date.now(),
     chat: (userMessage: string, options?: TurnOptions) => {
       session.lastActive = Date.now();
-      const next = queue.then(() => runTurn(userMessage, ctx, history, llm, options));
+      const next = queue.then(async () => {
+        turnRunning = true;
+        try {
+          return await runTurn(userMessage, ctx, history, llm, options);
+        } finally {
+          turnRunning = false;
+          for (const text of deferred.splice(0)) pushProactive(text);
+        }
+      });
       queue = next.catch(() => undefined);
       return next;
     },
     addProactive: (text: string) => {
-      if (!history.some((m) => m.role === 'system')) {
-        history.push({ role: 'system', content: buildSystemPrompt(ctx) });
-      }
-      history.push({ role: 'assistant', content: text, proactive: true });
+      if (turnRunning) deferred.push(text);
+      else pushProactive(text);
     },
   };
   return session;
