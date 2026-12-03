@@ -394,6 +394,55 @@ function reimbursementBreakdown(input: TrackReimbursementInput, trial: Trial) {
   return { breakdown, totalUsd };
 }
 
+const MODE_LABEL: Record<string, string> = { rideshare: 'a rideshare', transit: 'transit', flight: 'a flight', own_vehicle: 'driving' };
+
+/**
+ * Why a reimbursement claim needs the coordinator (empty when the agent may
+ * file it alone). A claim is held when:
+ * - it takes this visit's claims over the spending cap (claims add up, so a
+ *   large claim can't be split into several small ones);
+ * - it repeats a claim already filed for the visit (same amount and items);
+ * - it asks to be paid for something the study already booked for the visit
+ *   (a hotel night, or mileage when the study arranged the transport).
+ */
+export function reimbursementReview(
+  participantId: string,
+  visitId: string,
+  input: Pick<TrackReimbursementInput, 'milesDriven' | 'hotelNights'>,
+  totalUsd: number,
+  description: string,
+  trial: Trial
+): string[] {
+  const reasons: string[] = [];
+  if (totalUsd <= 0) return reasons;
+  const earlier = reimbursements.filter(
+    (r) => r.participantId === participantId && r.visitId === visitId && r.status !== 'rejected'
+  );
+  const claimed = money(earlier.reduce((s, r) => s + r.amountUsd, 0));
+  if (totalUsd > trial.spendingCapUsd) {
+    reasons.push(`$${totalUsd.toFixed(2)} is over the $${trial.spendingCapUsd} limit the agent can approve`);
+  } else if (claimed + totalUsd > trial.spendingCapUsd) {
+    reasons.push(
+      `with $${claimed.toFixed(2)} already claimed for this visit, the total would be $${money(claimed + totalUsd).toFixed(2)}, ` +
+        `over the $${trial.spendingCapUsd} per-visit limit`
+    );
+  }
+  const dup = earlier.find((r) => r.amountUsd === totalUsd && (r.description ?? '') === description);
+  if (dup) reasons.push(`it looks like a duplicate of claim ${dup.reimbursementId}`);
+
+  const booked = travelBookings.filter(
+    (b) => b.participantId === participantId && b.visitId === visitId && b.status !== 'rejected'
+  );
+  if (input.hotelNights && booked.some((b) => b.hotelName)) {
+    reasons.push('the study already booked a hotel for this visit');
+  }
+  const arranged = booked.find((b) => b.transportMode !== 'own_vehicle');
+  if (input.milesDriven && arranged) {
+    reasons.push(`the study already booked ${MODE_LABEL[arranged.transportMode] ?? arranged.transportMode} for this visit`);
+  }
+  return reasons;
+}
+
 /**
  * Calculates what a reimbursement claim would pay, without filing it.
  * Show this to the participant and get their approval before trackReimbursement.
@@ -401,11 +450,14 @@ function reimbursementBreakdown(input: TrackReimbursementInput, trial: Trial) {
 export function previewReimbursement(input: PreviewReimbursementInput): PreviewReimbursementOutput {
   const { trial } = findVisit(input.participantId, input.visitId);
   const { breakdown, totalUsd } = reimbursementBreakdown(input, trial);
-  const requiresCoordinatorApproval = totalUsd > trial.spendingCapUsd;
+  const description = breakdown.map((b) => b.label).join(', ') || 'No expenses';
+  const reasons = reimbursementReview(input.participantId, input.visitId, input, totalUsd, description, trial);
+  const requiresCoordinatorApproval = reasons.length > 0;
   return {
     breakdown,
     totalUsd,
     requiresCoordinatorApproval,
+    approvalReasons: reasons.length ? reasons : undefined,
     inputs: {
       milesDriven: input.milesDriven,
       hotelNights: input.hotelNights,
@@ -415,7 +467,7 @@ export function previewReimbursement(input: PreviewReimbursementInput): PreviewR
     message:
       `Reimbursement preview: ${breakdown.map((b) => `${b.label} = $${b.amountUsd.toFixed(2)}`).join('; ') || 'nothing to claim'}. ` +
       `Total $${totalUsd.toFixed(2)}.` +
-      (requiresCoordinatorApproval ? ` This is over the $${trial.spendingCapUsd} limit, so it will need coordinator approval.` : '') +
+      (requiresCoordinatorApproval ? ` It will need coordinator approval because ${reasons.join('; ')}.` : '') +
       ' Nothing has been filed. Ask the participant to confirm before submitting.',
   };
 }
@@ -425,8 +477,9 @@ export function previewReimbursement(input: PreviewReimbursementInput): PreviewR
 // ---------------------------------------------------------------------------
 
 /**
- * Submits a reimbursement request and records it in the ledger. Claims over
- * the spending cap are held as "pending" for coordinator approval.
+ * Submits a reimbursement request and records it in the ledger. Claims that
+ * reimbursementReview flags (over the per-visit cap, duplicates, or already
+ * paid by the study) are held as "pending" for coordinator approval.
  */
 export function trackReimbursement(input: TrackReimbursementInput): TrackReimbursementOutput {
   const { trial } = findVisit(input.participantId, input.visitId);
@@ -434,9 +487,11 @@ export function trackReimbursement(input: TrackReimbursementInput): TrackReimbur
 
   const reimbursementId = code('RMB');
   const submittedAt = new Date().toISOString();
-  const needsApproval = total > trial.spendingCapUsd;
-  const status = needsApproval ? 'pending' : 'submitted';
   const description = breakdown.map((b) => b.label).join(', ') || 'No expenses';
+  // Reviewed before this claim is added to the ledger.
+  const reasons = reimbursementReview(input.participantId, input.visitId, input, total, description, trial);
+  const needsApproval = reasons.length > 0;
+  const status = needsApproval ? 'pending' : 'submitted';
 
   reimbursements.push({
     reimbursementId,
@@ -458,7 +513,7 @@ export function trackReimbursement(input: TrackReimbursementInput): TrackReimbur
       kind: 'reimbursement',
       refId: reimbursementId,
       amountUsd: total,
-      summary: description,
+      summary: `${description} (held: ${reasons.join('; ')})`,
       status: 'pending',
       createdAt: submittedAt,
     });
@@ -468,10 +523,11 @@ export function trackReimbursement(input: TrackReimbursementInput): TrackReimbur
     reimbursementId,
     status,
     approvalId,
+    approvalReasons: needsApproval ? reasons : undefined,
     estimatedAmountUsd: total,
     submittedAt,
     message: needsApproval
-      ? `Reimbursement ${reimbursementId} for $${total.toFixed(2)} is over the $${trial.spendingCapUsd} limit and is waiting for coordinator approval (${approvalId}).`
+      ? `Reimbursement ${reimbursementId} for $${total.toFixed(2)} is waiting for coordinator approval (${approvalId}) because ${reasons.join('; ')}. Nothing has been paid yet.`
       : `Reimbursement ${reimbursementId} submitted for $${total.toFixed(2)} (${description}).`,
   };
 }

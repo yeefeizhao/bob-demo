@@ -2268,7 +2268,7 @@
         const { el, body } = card('blue', '🧾', 'Reimbursement preview — nothing filed yet');
         const rows = (out.breakdown || []).map(b => `<tr><td>${escHtml(b.label)}</td><td>${money(b.amountUsd)}</td></tr>`).join('');
         body.innerHTML = `<table class="breakdown">${rows}<tr class="total"><td>Total</td><td>${money(out.totalUsd)}</td></tr></table>
-          ${out.requiresCoordinatorApproval ? '<div class="note warn">Above the study limit — your coordinator will need to approve it.</div>' : ''}
+          ${out.requiresCoordinatorApproval ? `<div class="note warn">Your coordinator will need to approve this: ${escHtml((out.approvalReasons || ['it is above the study limit']).join('; '))}.</div>` : ''}
           <div class="card-actions"></div>`;
         const actions = body.querySelector('.card-actions');
         const ok = document.createElement('button');

@@ -87,7 +87,7 @@ When the participant says they uploaded a receipt, use the merchant, amount and 
 ${visits}
 - Max reschedules per visit: ${t.maxReschedulesPerVisit}
 - Reimbursement rates: $${t.mileageRateUsd}/mile, hotel $${t.hotelRateUsd}/night
-- Agent approval limit: $${t.spendingCapUsd} per visit (travel) and per claim (reimbursement)
+- Agent approval limit: $${t.spendingCapUsd} per visit for travel, and $${t.spendingCapUsd} per visit for reimbursements (all claims for the visit added together). Duplicate claims, and claims for a hotel or transport the study already booked, also go to the coordinator. The tools decide this; tell the participant the reason they give.
 - Site coordinator: ${t.coordinatorEmail}
 
 Use these exact participantId and visitId values when calling tools.`;

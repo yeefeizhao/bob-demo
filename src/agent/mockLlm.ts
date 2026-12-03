@@ -225,7 +225,9 @@ export class MockLlmClient implements LlmClient {
           const lines = (out.breakdown ?? []).map((b: { label: string; amountUsd: number }) => `• ${b.label}: **$${b.amountUsd.toFixed(2)}**`);
           return say(
             `Here's what I'd submit for your ${visit.visitType} visit:\n${lines.join('\n')}\n**Total: $${Number(out.totalUsd).toFixed(2)}**` +
-            (out.requiresCoordinatorApproval ? `\n\nThis is above the **$${trial.spendingCapUsd}** limit, so your coordinator will need to approve it.` : '') +
+            (out.requiresCoordinatorApproval
+              ? `\n\nYour coordinator will need to approve this, because ${(out.approvalReasons ?? [`it is above the $${trial.spendingCapUsd} limit`]).join('; ')}.`
+              : '') +
             `\n\nShould I submit it?`
           );
         }

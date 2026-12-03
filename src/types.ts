@@ -187,8 +187,10 @@ export type PreviewReimbursementInput = TrackReimbursementInput;
 export interface PreviewReimbursementOutput {
   breakdown: Array<{ label: string; amountUsd: number }>;
   totalUsd: number;
-  /** True when the total is over the cap and will need coordinator approval. */
+  /** True when the claim will need coordinator approval (see approvalReasons). */
   requiresCoordinatorApproval: boolean;
+  /** Why the coordinator must approve: over the per-visit cap, a duplicate, or already paid by the study. */
+  approvalReasons?: string[];
   /** Echo of the inputs, so the approval gate can check the claim matches. */
   inputs: Omit<TrackReimbursementInput, 'participantId' | 'visitId'>;
   message: string;
@@ -197,8 +199,10 @@ export interface PreviewReimbursementOutput {
 export interface TrackReimbursementOutput {
   reimbursementId: string;
   status: ReimbursementStatus;
-  /** Set when the claim is over the cap and waits for the coordinator. */
+  /** Set when the claim waits for the coordinator. */
   approvalId?: string;
+  /** Why the claim waits for the coordinator. */
+  approvalReasons?: string[];
   estimatedAmountUsd: number;
   submittedAt: string;
   message: string;

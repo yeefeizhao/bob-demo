@@ -12,7 +12,7 @@ import {
   escalateToCoordinator,
   sendReminder,
 } from './index';
-import { rescheduleCount, reimbursements, escalations, PARTICIPANTS } from '../data/seed';
+import { rescheduleCount, reimbursements, escalations, travelBookings, approvals, PARTICIPANTS } from '../data/seed';
 
 // Reset mutable state before each test so tests are isolated
 beforeEach(() => {
@@ -22,6 +22,8 @@ beforeEach(() => {
   // Reset reimbursements and escalations arrays
   reimbursements.splice(0);
   escalations.splice(0);
+  travelBookings.splice(0);
+  approvals.splice(0);
 
   // Reset visit statuses and datetimes for P-1042 V-1042-04
   const p = PARTICIPANTS['P-1042'];
@@ -317,6 +319,73 @@ describe('trackReimbursement', () => {
 
     expect(result.estimatedAmountUsd).toBe(0);
     expect(result.status).toBe('submitted');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// reimbursementReview: which claims go to the coordinator
+// ---------------------------------------------------------------------------
+
+describe('reimbursementReview', () => {
+  const visit = { participantId: 'P-1042', visitId: 'V-1042-04' };
+
+  beforeEach(async () => {
+    const { travelBookings, approvals } = await import('../data/seed');
+    travelBookings.splice(0);
+    approvals.splice(0);
+  });
+
+  it('files a small first claim without the coordinator', async () => {
+    const { previewReimbursement } = await import('./index');
+    expect(previewReimbursement({ ...visit, otherExpenseUsd: 40, expenseDescription: 'Parking' }).requiresCoordinatorApproval).toBe(false);
+    expect(trackReimbursement({ ...visit, otherExpenseUsd: 40, expenseDescription: 'Parking' }).status).toBe('submitted');
+  });
+
+  it('adds up claims for the same visit, so a split claim is held', async () => {
+    const { approvals } = await import('../data/seed');
+    expect(trackReimbursement({ ...visit, otherExpenseUsd: 300, expenseDescription: 'Meals' }).status).toBe('submitted');
+    const second = trackReimbursement({ ...visit, otherExpenseUsd: 300, expenseDescription: 'Taxi' });
+    expect(second.status).toBe('pending');
+    expect(second.approvalId).toMatch(/^APR-/);
+    expect(second.approvalReasons?.[0]).toMatch(/already claimed.*\$600\.00.*per-visit limit/);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ kind: 'reimbursement', amountUsd: 300, status: 'pending' });
+  });
+
+  it('does not count rejected claims toward the limit', async () => {
+    trackReimbursement({ ...visit, otherExpenseUsd: 300, expenseDescription: 'Meals' });
+    reimbursements[0].status = 'rejected';
+    expect(trackReimbursement({ ...visit, otherExpenseUsd: 300, expenseDescription: 'Taxi' }).status).toBe('submitted');
+  });
+
+  it('holds a duplicate of an earlier claim', () => {
+    const first = trackReimbursement({ ...visit, milesDriven: 40 });
+    const again = trackReimbursement({ ...visit, milesDriven: 40 });
+    expect(again.status).toBe('pending');
+    expect(again.approvalReasons).toEqual([`it looks like a duplicate of claim ${first.reimbursementId}`]);
+  });
+
+  it('holds a hotel claim when the study already booked the hotel', async () => {
+    const { previewReimbursement } = await import('./index');
+    confirmTravel({ participantId: 'P-1103', visitId: 'V-1103-03', optionId: 'opt-own-vehicle', requiresHotel: true, humanConfirmed: true });
+    const p = previewReimbursement({ participantId: 'P-1103', visitId: 'V-1103-03', hotelNights: 1 });
+    expect(p.requiresCoordinatorApproval).toBe(true);
+    expect(p.approvalReasons).toContain('the study already booked a hotel for this visit');
+    // Driving yourself is the booked option, so mileage is still fine.
+    expect(previewReimbursement({ participantId: 'P-1103', visitId: 'V-1103-03', milesDriven: 30 }).requiresCoordinatorApproval).toBe(false);
+  });
+
+  it('holds a mileage claim when the study arranged the transport', () => {
+    confirmTravel({ participantId: 'P-1087', visitId: 'V-1087-03', optionId: 'opt-rideshare', requiresHotel: false, humanConfirmed: true });
+    const r = trackReimbursement({ participantId: 'P-1087', visitId: 'V-1087-03', milesDriven: 60 });
+    expect(r.status).toBe('pending');
+    expect(r.approvalReasons).toContain('the study already booked a rideshare for this visit');
+  });
+
+  it('tells the coordinator why the claim was held', async () => {
+    const { approvals } = await import('../data/seed');
+    trackReimbursement({ ...visit, hotelNights: 3 });
+    expect(approvals[0].summary).toMatch(/held: \$450\.00 is over the \$350 limit/);
   });
 });
 
