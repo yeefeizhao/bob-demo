@@ -154,16 +154,150 @@
       mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 75%);
       opacity: .55;
     }
+    #setup-panel { scroll-behavior: smooth; }
     .setup-wrap {
-      position: relative; width: 100%; max-width: 1120px;
-      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px; align-items: center;
+      position: relative; width: 100%; max-width: 1160px;
+      display: flex; flex-direction: column; gap: 44px;
     }
-    .hero > *, .try-panel { animation: fadeUp .5s cubic-bezier(.2, .7, .2, 1) both; }
+    .hero-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 48px; align-items: center; }
+    .hero > *, .preview, .try-panel, .features { animation: fadeUp .5s cubic-bezier(.2, .7, .2, 1) both; }
     .hero > :nth-child(2) { animation-delay: .05s; } .hero > :nth-child(3) { animation-delay: .1s; }
     .hero > :nth-child(4) { animation-delay: .15s; } .hero > :nth-child(5) { animation-delay: .2s; }
-    .try-panel { animation-delay: .12s; }
+    .preview { animation-delay: .15s; } .try-panel { animation-delay: .25s; } .features { animation-delay: .3s; }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-    @media (prefers-reduced-motion: reduce) { .hero > *, .try-panel { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .hero > *, .preview, .try-panel, .features { animation: none; } }
+
+    .hero-cta { display: flex; gap: 10px; flex-wrap: wrap; }
+    .cta {
+      display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 12px;
+      font-size: 14px; font-weight: 700; text-decoration: none; color: var(--text);
+      background: var(--surface); border: 1px solid var(--border-strong);
+      transition: transform .15s, box-shadow .15s, border-color .15s;
+    }
+    .cta:hover { transform: translateY(-1px); border-color: var(--primary); box-shadow: var(--shadow); }
+    .cta.primary {
+      background: var(--brand-grad); color: #fff; border-color: transparent;
+      box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--primary) 80%, transparent);
+    }
+    .cta.primary:hover { box-shadow: 0 14px 30px -10px color-mix(in srgb, var(--primary) 90%, transparent); }
+
+    /* ── Hero preview: a phone that plays two short conversations ─────── */
+    .preview { position: relative; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 8px 0; }
+    .pv-glow {
+      position: absolute; top: 46%; left: 50%; width: 420px; height: 420px; transform: translate(-50%, -50%);
+      border-radius: 50%; pointer-events: none;
+      background: radial-gradient(circle, color-mix(in srgb, var(--primary) 32%, transparent), transparent 65%);
+      filter: blur(10px);
+    }
+    .phone {
+      --pv-bezel: #0b1417;
+      position: relative; width: 300px; height: 548px; border-radius: 42px;
+      background: var(--bg); border: 10px solid var(--pv-bezel);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-bezel) 60%, var(--border)), 0 40px 80px -30px rgba(6, 30, 34, .55), var(--shadow-lg);
+      display: flex; flex-direction: column; overflow: hidden;
+      transform: perspective(1400px) rotateY(-9deg) rotateX(3deg);
+      transition: transform .6s cubic-bezier(.2, .7, .2, 1);
+    }
+    .preview:hover .phone { transform: perspective(1400px) rotateY(0) rotateX(0); }
+    :root[data-theme="dark"] .phone { --pv-bezel: #02080a; }
+    .pv-notch { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 84px; height: 22px; border-radius: 999px; background: var(--pv-bezel); z-index: 2; }
+    .pv-head {
+      display: flex; align-items: center; gap: 9px; padding: 38px 14px 10px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+    }
+    .pv-head b { display: block; font-size: 13.5px; letter-spacing: -0.01em; }
+    .pv-head small { display: block; font-size: 11px; color: var(--muted); transition: opacity .3s; }
+    .pv-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--brand-grad); display: flex; align-items: center; justify-content: center; }
+    .pv-logo svg { width: 22px; height: 22px; }
+    .pv-live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: .06em; }
+    .pv-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: livePulse 1.6s infinite; }
+    @keyframes livePulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 50%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+    .pv-msgs { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow: hidden; }
+    .pv-msgs > :first-child { margin-top: auto; }
+    .pv-msgs.fade > * { opacity: 0; transform: translateY(-8px); transition: opacity .35s, transform .35s; }
+    .pv-b {
+      max-width: 86%; padding: 8px 11px; border-radius: 15px; font-size: 12.5px; line-height: 1.42;
+      animation: pvIn .35s cubic-bezier(.2, .8, .3, 1.2) both; flex-shrink: 0;
+    }
+    @keyframes pvIn { from { opacity: 0; transform: translateY(8px) scale(.96); } }
+    .pv-b.agent { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 5px; color: var(--text); }
+    .pv-b.user { align-self: flex-end; background: var(--brand-grad); color: #fff; border-bottom-right-radius: 5px; }
+    .pv-b .pv-tag { display: block; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--primary); margin-bottom: 2px; }
+    .pv-b.typing { display: inline-flex; gap: 4px; padding: 11px 13px; }
+    .pv-b.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--subtle); animation: bounce 1.2s infinite; }
+    .pv-b.typing i:nth-child(2) { animation-delay: .15s; } .pv-b.typing i:nth-child(3) { animation-delay: .3s; }
+    .pv-wave { display: inline-flex; align-items: center; gap: 2px; height: 14px; margin-right: 7px; vertical-align: -2px; }
+    .pv-wave i { width: 2.5px; height: 40%; border-radius: 2px; background: currentColor; opacity: .85; animation: vsBar .8s ease-in-out infinite; }
+    .pv-wave i:nth-child(2) { animation-delay: -.5s; } .pv-wave i:nth-child(3) { animation-delay: -.2s; } .pv-wave i:nth-child(4) { animation-delay: -.65s; }
+    .pv-b.voice .pv-wave i { animation-iteration-count: 3; }
+    .pv-cal { display: flex; gap: 4px; margin-top: 7px; }
+    .pv-cal span {
+      flex: 1; text-align: center; padding: 5px 0; border-radius: 8px; font-size: 10.5px; font-weight: 700;
+      background: var(--primary-soft); color: var(--primary-dark); border: 1px solid var(--primary-border);
+      transition: transform .25s cubic-bezier(.3, 1.6, .5, 1), background .2s, color .2s;
+    }
+    .pv-cal span.off { background: var(--surface-2); color: var(--subtle); border-color: var(--border); text-decoration: line-through; }
+    .pv-cal span.picked { background: var(--primary); color: var(--on-primary); transform: scale(1.12); }
+    .pv-opts { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+    .pv-opts span { padding: 6px 9px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); font-size: 11.5px; display: flex; justify-content: space-between; gap: 8px; transition: all .25s; }
+    .pv-opts span.picked { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-dark); font-weight: 700; }
+    .pv-card {
+      align-self: flex-start; width: 88%; border-radius: 14px; overflow: hidden; flex-shrink: 0;
+      background: var(--surface); border: 1px solid var(--green-border);
+      animation: pvIn .4s cubic-bezier(.2, .8, .3, 1.2) both, okGlow 1.4s .4s ease-out;
+    }
+    .pv-card-h { display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: var(--green-soft); color: var(--green); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+    .pv-card-h .draw-check { width: 15px; height: 15px; }
+    .pv-card-b { padding: 8px 10px; font-size: 12px; }
+    .pv-card-b b { display: block; font-size: 14px; letter-spacing: -0.01em; }
+    .pv-card-b small { color: var(--muted); }
+    .pv-card .ticket { border: 0; border-radius: 0; }
+    .ticket.mini .tk-main { padding: 9px 10px 10px; }
+    .ticket.mini .tk-top { margin-bottom: 6px; }
+    .ticket.mini .tk-mode { font-size: 11.5px; }
+    .ticket.mini .tk-status { font-size: 9px; padding: 2px 7px; }
+    .ticket.mini small { font-size: 8.5px; }
+    .ticket.mini .tk-route b { font-size: 13px; }
+    .ticket.mini b { font-size: 11.5px; }
+    .ticket.mini .tk-grid { margin-top: 8px; gap: 6px; }
+    .ticket.mini .tk-stub { padding: 7px 10px; gap: 8px; grid-template-columns: auto 1fr; }
+    .ticket.mini .tk-barcode { height: 20px; min-width: 40px; }
+    .ticket.mini .tk-stub::before, .ticket.mini .tk-stub::after { width: 12px; height: 12px; top: -7px; }
+    .ticket.mini .tk-stub::before { left: -7px; } .ticket.mini .tk-stub::after { right: -7px; }
+    .pv-input {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin: 0 10px 12px; padding: 8px 8px 8px 14px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); font-size: 12px; color: var(--subtle);
+      transition: border-color .2s;
+    }
+    .pv-input.active { border-color: var(--primary); color: var(--text); }
+    .pv-input span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .pv-mic { font-style: normal; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; background: var(--surface-2); flex-shrink: 0; transition: background .2s; }
+    .pv-input.listening { border-color: var(--red); color: var(--red-text); }
+    .pv-input.listening .pv-mic { background: var(--red); animation: micpulse 1.2s infinite; }
+    .pv-chip {
+      position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 13px 8px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap;
+      background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg);
+      opacity: 0; transform: translateY(8px) scale(.95); transition: opacity .4s, transform .4s cubic-bezier(.3, 1.4, .5, 1);
+    }
+    .pv-chip span { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; background: var(--green-soft); color: var(--green); font-weight: 800; }
+    .pv-chip.show { opacity: 1; transform: none; }
+    /* chips sit mostly outside the phone (phone is 300px wide, centred) */
+    .pv-chip.c1 { right: calc(50% + 118px); top: 22%; }
+    .pv-chip.c2 { left: calc(50% + 112px); top: 60%; }
+    @media (max-width: 1240px) {
+      .pv-chip.c1 { right: auto; left: 0; top: 16%; }
+      .pv-chip.c2 { left: auto; right: 0; top: 64%; }
+    }
+    .pv-caption { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); font-weight: 500; }
+    .pv-dots { display: inline-flex; gap: 5px; }
+    .pv-dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--border-strong); transition: width .3s, background .3s; }
+    .pv-dots i.on { width: 18px; background: var(--primary); }
+    @media (prefers-reduced-motion: reduce) {
+      .phone { transform: none; transition: none; }
+      .pv-b, .pv-card, .pv-wave i, .pv-live i, .pv-b.typing i { animation: none; }
+    }
 
     .eyebrow {
       display: inline-flex; align-items: center; gap: 7px;
@@ -189,7 +323,7 @@
     .proof b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
     .proof span { font-size: 12px; color: var(--muted); }
 
-    .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; max-width: 520px; }
+    .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px; padding: 0 6px; }
     .feature { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--text); font-weight: 500; }
     .feature .fi {
       width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
@@ -206,7 +340,7 @@
     .try-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
     .try-head h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
     .try-head p { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-    #participant-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    #participant-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .participant-btn {
       position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
       width: 100%; min-width: 0; text-align: left; cursor: pointer;
@@ -251,9 +385,17 @@
     .setup-foot a { color: var(--primary); font-weight: 600; text-decoration: none; }
     .setup-foot a:hover { text-decoration: underline; }
 
+    @media (max-width: 1100px) {
+      #participant-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 980px) {
-      .setup-wrap { grid-template-columns: 1fr; gap: 32px; max-width: 620px; }
+      .hero-row { grid-template-columns: 1fr; gap: 36px; }
+      .setup-wrap { gap: 32px; max-width: 680px; }
       #setup-panel { padding: 32px 18px; }
+      .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .preview { display: none; }
     }
     @media (max-width: 520px) {
       #participant-list, .features { grid-template-columns: 1fr; }
@@ -668,6 +810,43 @@
     #mic-btn.listening { color: var(--on-red); background: var(--red); border-color: var(--red); animation: micpulse 1.2s infinite; }
     @keyframes micpulse { 0% { box-shadow: 0 0 0 0 rgba(220,38,38,.45); } 100% { box-shadow: 0 0 0 12px rgba(220,38,38,0); } }
 
+    /* ── Voice strip: live mic waveform / "speaking" pill ─────── */
+    .voice-strip {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+      padding: 7px 8px 7px 14px; border-radius: 14px; font-size: 13px; font-weight: 600;
+      animation: rise .2s ease-out;
+    }
+    .voice-strip[hidden] { display: none; }
+    .voice-strip.listen { background: var(--red-soft); color: var(--red-text); border: 1px solid var(--red-border); }
+    .voice-strip.speak { background: var(--primary-soft); color: var(--primary-dark); border: 1px solid var(--primary-border); }
+    .vs-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); animation: micpulse 1.2s infinite; flex-shrink: 0; }
+    .vs-label { white-space: nowrap; }
+    #voice-canvas { flex: 1; min-width: 0; height: 32px; }
+    .vs-bars { display: none; flex: 1; align-items: center; gap: 3px; height: 24px; }
+    .voice-strip.speak .vs-bars { flex: 0 0 auto; }
+    .vs-bars.on, .voice-strip.no-analyser .vs-bars { display: inline-flex; }
+    .voice-strip.no-analyser #voice-canvas { display: none; }
+    .vs-bars i { width: 3px; height: 30%; border-radius: 2px; background: currentColor; animation: vsBar .9s ease-in-out infinite; }
+    .vs-bars i:nth-child(2) { animation-delay: -.7s; } .vs-bars i:nth-child(3) { animation-delay: -.2s; }
+    .vs-bars i:nth-child(4) { animation-delay: -.5s; } .vs-bars i:nth-child(5) { animation-delay: -.1s; }
+    .vs-bars i:nth-child(6) { animation-delay: -.6s; } .vs-bars i:nth-child(7) { animation-delay: -.3s; }
+    @keyframes vsBar { 50% { height: 100%; } }
+    .vs-btn {
+      margin-left: auto; border: 1px solid currentColor; background: var(--surface); color: inherit;
+      border-radius: 9px; padding: 4px 11px; font: inherit; font-size: 12px; cursor: pointer;
+    }
+    /* the agent avatar of the message being read aloud */
+    .avatar.agent.speaking { animation: speakRing 1.3s ease-out infinite; }
+    @keyframes speakRing {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); }
+      100% { box-shadow: 0 0 0 9px transparent; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .vs-bars i, .avatar.agent.speaking, .vs-dot { animation: none; }
+      .vs-bars i { height: 60%; }
+      .avatar.agent.speaking { box-shadow: 0 0 0 3px var(--primary-border); }
+    }
+
     /* ── Live turn (streaming) ───────────────────── */
     .live-status {
       display: flex; align-items: center; gap: 8px; margin-left: 42px; max-width: 600px !important;
@@ -708,6 +887,84 @@
     .card.green .card-head { background: var(--green-soft); color: var(--green); border-bottom-color: var(--green-border); }
     .card.blue .card-head { background: var(--primary-soft); color: var(--primary); border-bottom-color: var(--primary-border); }
     .card-body { padding: 14px 16px; font-size: 14px; line-height: 1.5; }
+
+    /* ── Animated check (confirmation cards) ─────── */
+    .draw-check { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .draw-check circle, .draw-check path { stroke-dasharray: 1; stroke-dashoffset: 1; }
+    .draw-check circle { animation: drawStroke .5s .1s ease-out forwards; }
+    .draw-check path { animation: drawStroke .35s .5s cubic-bezier(.5,0,.3,1) forwards; }
+    @keyframes drawStroke { to { stroke-dashoffset: 0; } }
+    .card.green { animation: rise .25s ease-out, okGlow 1.4s .4s ease-out; }
+    @keyframes okGlow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 35%, transparent), var(--shadow); } 100% { box-shadow: 0 0 0 14px transparent, var(--shadow); } }
+
+    /* ── Boarding-pass ticket (travel booked / pending) ─────── */
+    .ticket-card .card-body { padding: 14px; }
+    .ticket {
+      --tk-edge: var(--surface);
+      position: relative; border-radius: 14px; overflow: hidden;
+      background: linear-gradient(160deg, var(--primary-tint), var(--surface-2));
+      border: 1px solid var(--primary-border);
+    }
+    .ticket.pending { background: linear-gradient(160deg, var(--amber-soft), var(--surface-2)); border-color: var(--amber-border); }
+    .tk-main { position: relative; padding: 14px 16px 16px; }
+    .tk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .tk-mode { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+    .tk-status {
+      font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+      color: var(--on-green); background: var(--green); border-radius: 999px; padding: 3px 9px;
+    }
+    .ticket.pending .tk-status { color: var(--on-primary); background: var(--amber); }
+    .ticket small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .ticket b { display: block; font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.3; }
+    .tk-route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(48px, .8fr) minmax(0, 1fr); align-items: end; gap: 10px; }
+    .tk-route b { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+    .tk-to { text-align: right; }
+    .tk-line { position: relative; height: 22px; margin-bottom: 4px; }
+    .tk-line::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed var(--border-strong); }
+    .tk-line span {
+      position: absolute; top: 50%; left: 0; transform: translate(-50%, -50%); font-size: 15px; line-height: 1;
+      background: var(--surface); border-radius: 50%; padding: 2px;
+      animation: tkTravel 1.4s .3s cubic-bezier(.5,0,.2,1) forwards;
+    }
+    @keyframes tkTravel { to { left: 100%; transform: translate(-100%, -50%); } }
+    .tk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+    .tk-stamp {
+      position: absolute; left: 50%; top: 10px; transform: translateX(-50%) rotate(-6deg);
+      border: 2px solid var(--amber); color: var(--amber); border-radius: 8px; padding: 3px 9px;
+      font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .85;
+      animation: stampIn .35s .3s cubic-bezier(.3,1.6,.5,1) both;
+    }
+    @keyframes stampIn { from { transform: translateX(-50%) rotate(-6deg) scale(1.8); opacity: 0; } }
+    .tk-stub {
+      position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px;
+      padding: 12px 16px; border-top: 2px dashed var(--border-strong);
+      background: color-mix(in srgb, var(--surface) 55%, transparent);
+    }
+    /* perforation notches on both edges of the tear line */
+    .tk-stub::before, .tk-stub::after {
+      content: ""; position: absolute; top: -9px; width: 16px; height: 16px; border-radius: 50%;
+      background: var(--tk-edge); border: 1px solid var(--primary-border);
+    }
+    .ticket.pending .tk-stub::before, .ticket.pending .tk-stub::after { border-color: var(--amber-border); }
+    .tk-stub::before { left: -9px; } .tk-stub::after { right: -9px; }
+    .tk-code { font-family: var(--mono); letter-spacing: .04em; }
+    .tk-more { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .tk-barcode {
+      height: 30px; min-width: 60px; border-radius: 3px; opacity: .8;
+      background: repeating-linear-gradient(90deg, var(--text) 0 2px, transparent 2px 4px, var(--text) 4px 5px, transparent 5px 8px, var(--text) 8px 11px, transparent 11px 12px);
+    }
+    .ticket.pending .tk-barcode { opacity: .25; }
+    .tk-cost { text-align: right; }
+    @media (max-width: 520px) {
+      .tk-stub { grid-template-columns: 1fr auto; }
+      .tk-barcode, .tk-stamp { display: none; }
+      .tk-route b { font-size: 16px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .draw-check circle, .draw-check path { animation: none; stroke-dashoffset: 0; }
+      .tk-line span { animation: none; left: 50%; transform: translate(-50%, -50%); }
+      .tk-stamp, .card.green { animation: none; }
+    }
     .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
     .btn {
       border: none; border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
@@ -798,13 +1055,25 @@
       .travel-confirm-btn, .btn { width: 100%; }
     }
     .p-lang { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-dark); vertical-align: 2px; }
+
+    /* Logo: the route draws itself, then the destination dot pops in */
+    .logo svg .route { stroke-dasharray: 1; stroke-dashoffset: 1; animation: routeDraw 1.1s .15s cubic-bezier(.6,0,.2,1) forwards; }
+    .logo svg .dest { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: dotPop .45s 1.15s cubic-bezier(.3,1.6,.5,1) forwards; }
+    .logo svg .origin { opacity: 0; animation: fadeIn .3s .05s forwards; }
+    .logo:hover svg .route { animation: routeDraw .9s cubic-bezier(.6,0,.2,1) both; }
+    @keyframes routeDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+    @keyframes dotPop { to { transform: scale(1); } }
+    @keyframes fadeIn { to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .logo svg .route, .logo svg .dest, .logo svg .origin { animation: none; stroke-dashoffset: 0; transform: none; opacity: 1; }
+    }
 </style>
 </head>
 <body>
 
 <header>
   <div class="logo">
-    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="8" cy="24" r="2.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M8 21.6C8 15.5 16 18 16 12.5C16 9 19 7.6 21.6 7.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="7.6" r="3.2" fill="#f2705b" stroke="#fff" stroke-width="1.6"/></svg>
+    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle class="origin" cx="8" cy="24" r="2.2" fill="none" stroke="#fff" stroke-width="2"/><path class="route" pathLength="1" d="M8 21.6C8 15.5 16 18 16 12.5C16 9 19 7.6 21.6 7.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle class="dest" cx="24" cy="7.6" r="3.2" fill="#f2705b" stroke="#fff" stroke-width="1.6"/></svg>
   </div>
   <div>
     <h1 class="wordmark">Tendly</h1>
@@ -822,6 +1091,7 @@
 <!-- Participant selection -->
 <div id="setup-panel">
   <div class="setup-wrap">
+   <div class="hero-row">
     <section class="hero">
       <span class="eyebrow"><span class="pulse" aria-hidden="true"></span>AI trial companion with built-in safety guardrails</span>
       <h2>Keep participants <span class="grad">in the trial</span>, not stuck in logistics.</h2>
@@ -831,15 +1101,29 @@
         <div><b>3</b><span>languages, by voice</span></div>
         <div><b>100%</b><span>bookings human-approved</span></div>
       </div>
-      <div class="features">
-        <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>Protocol-aware scheduling</div>
-        <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span>Travel with your approval</div>
-        <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span>Claims from receipt photos</div>
-        <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Reminders before every visit</div>
-        <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></span>Voice in English, Español, 中文</div>
-        <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>Never gives medical advice</div>
+      <div class="hero-cta">
+        <a class="cta primary" href="#try-title">Try it as a participant <span aria-hidden="true">↓</span></a>
+        <a class="cta" href="/demo">Watch both sides live <span aria-hidden="true">→</span></a>
       </div>
     </section>
+
+    <div class="preview" role="img" aria-label="Preview: a participant reschedules a visit in chat, and another books a ride by voice in Chinese.">
+      <div class="pv-glow" aria-hidden="true"></div>
+      <div class="phone" aria-hidden="true">
+        <div class="pv-notch"></div>
+        <div class="pv-head">
+          <span class="pv-logo"><svg viewBox="0 0 32 32"><path d="M8 21.6C8 15.5 16 18 16 12.5C16 9 19 7.6 21.6 7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/><circle cx="24" cy="7.6" r="3.2" fill="#f2705b" stroke="#fff" stroke-width="1.6"/></svg></span>
+          <div><b>Tendly</b><small id="pv-who">with Maria · English</small></div>
+          <span class="pv-live"><i></i>live</span>
+        </div>
+        <div class="pv-msgs" id="pv-msgs"></div>
+        <div class="pv-input"><span id="pv-input-text">Message…</span><i class="pv-mic">🎙️</i></div>
+      </div>
+      <div class="pv-chip c1" aria-hidden="true"><span>✓</span>Inside the protocol window</div>
+      <div class="pv-chip c2" aria-hidden="true"><span>🛡️</span>Booked only after a yes</div>
+      <div class="pv-caption" aria-hidden="true"><span class="pv-dots"><i class="on"></i><i></i></span><span id="pv-caption">Maria moves a visit, in English</span></div>
+    </div>
+   </div>
 
     <section class="try-panel" aria-labelledby="try-title">
       <div class="try-head">
@@ -857,6 +1141,15 @@
         <a href="/demo">Open the split-screen demo →</a>
       </div>
     </section>
+
+    <div class="features">
+      <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>Protocol-aware scheduling</div>
+      <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span>Travel with your approval</div>
+      <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span>Claims from receipt photos</div>
+      <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Reminders before every visit</div>
+      <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></span>Voice in English, Español, 中文</div>
+      <div class="feature"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>Never gives medical advice</div>
+    </div>
   </div>
 </div>
 
@@ -918,6 +1211,18 @@
     <div id="messages" aria-live="polite"></div>
     <div id="input-bar">
       <div id="quick-replies"></div>
+      <div class="voice-strip listen" id="voice-listen" hidden>
+        <span class="vs-dot" aria-hidden="true"></span>
+        <span class="vs-label" id="voice-listen-label">Listening…</span>
+        <canvas id="voice-canvas" width="240" height="32" aria-hidden="true"></canvas>
+        <span class="vs-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <button type="button" class="vs-btn" id="voice-listen-stop">Done</button>
+      </div>
+      <div class="voice-strip speak" id="voice-speak" hidden>
+        <span class="vs-bars on" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="vs-label" id="voice-speak-label">Speaking…</span>
+        <button type="button" class="vs-btn" id="voice-speak-stop">Stop</button>
+      </div>
       <div class="composer">
         <textarea id="msg-input" rows="1"></textarea>
         <input type="file" id="receipt-file" accept="image/*" hidden />
@@ -1102,6 +1407,152 @@
     } catch {
       cell.remove();
     }
+    countUpProof();
+  }
+
+  const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** Counts each proof number up from zero ("25/25", "3", "100%"); keeps any suffix as is. */
+  function countUpProof() {
+    if (reducedMotion()) return;
+    document.querySelectorAll('.proof b').forEach((b, k) => {
+      const m = b.textContent.match(/^(\d+)(.*)$/);
+      if (!m) return;
+      const to = Number(m[1]), rest = m[2];
+      const t0 = performance.now() + k * 120, dur = 1100;
+      b.textContent = '0' + rest;
+      const tick = (now) => {
+        const p = Math.min(1, Math.max(0, (now - t0) / dur));
+        b.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))) + rest;
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hero preview: the phone plays two short conversations on a loop
+  // ---------------------------------------------------------------------------
+  let previewGen = 0;
+  function startPreview() {
+    const box = $('pv-msgs');
+    if (!box) return;
+    const gen = ++previewGen;   // a newer start stops this loop
+    box.innerHTML = '';
+    box.classList.remove('fade');
+    const input = box.parentElement.querySelector('.pv-input');
+    const inputText = $('pv-input-text');
+    input.classList.remove('active', 'listening');
+    inputText.textContent = 'Message…';
+    const stopped = () => gen !== previewGen || document.body.classList.contains('in-chat') ||
+      getComputedStyle(box.closest('.preview')).display === 'none';
+    let alive = true;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Waits, pausing while the tab is hidden; rejects when the preview should stop.
+    const wait = async (ms) => {
+      await sleep(ms);
+      while (document.hidden) await sleep(500);
+      if (stopped()) { alive = false; throw new Error('stop'); }
+    };
+    const add = (html, cls) => {
+      const d = document.createElement('div');
+      d.className = cls;
+      d.innerHTML = html;
+      box.appendChild(d);
+      box.scrollTop = box.scrollHeight;
+      return d;
+    };
+    const agent = async (html, { tag, think = 900 } = {}) => {
+      const t = add('<i></i><i></i><i></i>', 'pv-b agent typing');
+      await wait(think);
+      t.remove();
+      return add((tag ? `<span class="pv-tag">${tag}</span>` : '') + html, 'pv-b agent');
+    };
+    const typeUser = async (text) => {
+      input.classList.add('active');
+      for (let i = 1; i <= text.length; i++) { inputText.textContent = text.slice(0, i); await wait(32); }
+      await wait(250);
+      input.classList.remove('active');
+      inputText.textContent = 'Message…';
+      return add(escHtml(text), 'pv-b user');
+    };
+    const speakUser = async (text, listening) => {
+      input.classList.add('listening');
+      inputText.textContent = listening;
+      await wait(1500);
+      input.classList.remove('listening');
+      inputText.textContent = 'Message…';
+      return add(`<span class="pv-wave"><i></i><i></i><i></i><i></i></span>${escHtml(text)}`, 'pv-b user voice');
+    };
+    const scene = (i, who, caption) => {
+      $('pv-who').textContent = who;
+      $('pv-caption').textContent = caption;
+      document.querySelectorAll('.pv-dots i').forEach((d, k) => d.classList.toggle('on', k === i));
+      document.querySelectorAll('.pv-chip').forEach((c) => c.classList.remove('show'));
+    };
+    const clear = async () => {
+      box.classList.add('fade');
+      await wait(400);
+      box.innerHTML = '';
+      box.classList.remove('fade');
+    };
+    const chip = (sel) => document.querySelector('.pv-chip.' + sel).classList.add('show');
+
+    async function maria() {
+      scene(0, 'with Maria · English', 'Maria moves a visit, in English');
+      await wait(500);
+      await agent('Hi Maria! Your visit is <b>tomorrow at 9:00 AM</b>. Does that still work for you?', { tag: '🔔 Reminder', think: 700 });
+      await wait(900);
+      await typeUser('Something came up. Can we move it?');
+      const cal = await agent('No problem. These days fit your protocol window:' +
+        '<div class="pv-cal"><span class="off">Mon</span><span>Tue</span><span class="off">Wed</span><span data-d>Thu</span><span>Fri</span></div>');
+      chip('c1');
+      await wait(1300);
+      cal.querySelector('[data-d]').classList.add('picked');
+      await wait(700);
+      await typeUser('Thursday at 10:30, please.');
+      const t = add('<i></i><i></i><i></i>', 'pv-b agent typing');
+      await wait(900);
+      t.remove();
+      add(`<div class="pv-card-h">${checkSvg()} Visit rescheduled</div>` +
+        '<div class="pv-card-b"><b>Thursday · 10:30 AM</b><small>NYU Langone · confirmation RS-48K2</small></div>', 'pv-card');
+      await wait(3200);
+    }
+
+    async function harry() {
+      scene(1, 'with Harry · 中文', 'Harry books a ride by voice, in 中文');
+      await wait(500);
+      await speakUser('可以帮我安排去研究中心的交通吗？', '正在听…');
+      const opts = await agent('好的！单程约 50 分钟，费用由研究承担：' +
+        '<div class="pv-opts"><span data-o>🚗 网约车<em>50 分钟</em></span><span>🚆 公共交通<em>75 分钟</em></span></div>', { think: 1100 });
+      await wait(1100);
+      await speakUser('就订网约车吧，确认。', '正在听…');
+      opts.querySelector('[data-o]').classList.add('picked');
+      chip('c2');
+      const t = add('<i></i><i></i><i></i>', 'pv-b agent typing');
+      await wait(1000);
+      t.remove();
+      add(`<div class="ticket mini"><div class="tk-main">
+          <div class="tk-top"><span class="tk-mode">🚗 网约车</span><span class="tk-status">已预订</span></div>
+          <div class="tk-route"><div><small>From</small><b>Flushing</b></div><div class="tk-line"><span>🚗</span></div><div class="tk-to"><small>To</small><b>NYU Langone</b></div></div>
+        </div><div class="tk-stub"><div><small>确认码</small><b class="tk-code">RD-7Q3M</b></div><div class="tk-barcode"></div></div></div>`, 'pv-card');
+      await wait(3400);
+    }
+
+    if (reducedMotion()) {
+      // One still frame instead of the animation.
+      add('<span class="pv-tag">🔔 Reminder</span>Hi Maria! Your visit is <b>tomorrow at 9:00 AM</b>. Does that still work for you?', 'pv-b agent');
+      add('Something came up. Can we move it?', 'pv-b user');
+      add('No problem. These days fit your protocol window:<div class="pv-cal"><span class="off">Mon</span><span>Tue</span><span class="off">Wed</span><span class="picked">Thu</span><span>Fri</span></div>', 'pv-b agent');
+      add(`<div class="pv-card-h">${checkSvg()} Visit rescheduled</div><div class="pv-card-b"><b>Thursday · 10:30 AM</b><small>NYU Langone</small></div>`, 'pv-card');
+      chip('c1');
+      return;
+    }
+    (async () => {
+      try {
+        while (alive) { await maria(); await clear(); await harry(); await clear(); }
+      } catch { /* stopped: the participant opened a chat */ }
+    })();
   }
 
   async function loadParticipants() {
@@ -1470,7 +1921,11 @@
     document.body.classList.remove('drawer-open');
     $('chat-panel').style.display = 'none';
     $('setup-panel').style.display = 'flex';
+    document.body.classList.remove('in-chat');
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    setSpeaking(false);
     loadParticipants();
+    startPreview();
   }
   $('switch-btn').addEventListener('click', switchParticipant);
   $('drawer-btn').addEventListener('click', () => document.body.classList.toggle('drawer-open'));
@@ -1712,6 +2167,55 @@
     el.querySelector('.card-body').appendChild(n);
   }
 
+  /** A check mark in a circle that draws itself (used on confirmation cards). */
+  function checkSvg() {
+    return '<svg class="draw-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" pathLength="1"/><path d="m7.5 12.4 3 3 6-6.4" pathLength="1"/></svg>';
+  }
+
+  const MODE_ICON = { flight: '✈️', rideshare: '🚗', transit: '🚆', own_vehicle: '🚙' };
+  const MODE_NAME = {
+    en: { flight: 'Flight', rideshare: 'Rideshare', transit: 'Transit', own_vehicle: 'Own car' },
+    es: { flight: 'Vuelo', rideshare: 'Viaje compartido', transit: 'Transporte público', own_vehicle: 'Auto propio' },
+    zh: { flight: '航班', rideshare: '网约车', transit: '公共交通', own_vehicle: '自驾' },
+  };
+
+  /** Boarding-pass style ticket for a booked (or pending) trip to the visit. */
+  function ticketHtml(out, v, { pending = false } = {}) {
+    const mode = String(out.transportMode || '');
+    const modeName = (MODE_NAME[lang] || MODE_NAME.en)[mode] || mode.replace('_', ' ');
+    const from = participant ? participant.homeCity : '';
+    const to = v ? v.siteLocation.split(',')[0] : 'Study site';
+    const d = v ? new Date(v.scheduledDateTime) : null;
+    const date = d ? d.toLocaleDateString(LOCALE[lang] || 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '—';
+    const time = d ? d.toLocaleTimeString(LOCALE[lang] || 'en-US', { hour: 'numeric', minute: '2-digit' }) : '—';
+    const codes = (out.confirmationCodes || []).filter(Boolean);
+    const ref = pending ? out.approvalId : codes[0];
+    return `<div class="ticket${pending ? ' pending' : ''}">
+      <div class="tk-main">
+        <div class="tk-top">
+          <span class="tk-mode"><span aria-hidden="true">${MODE_ICON[mode] || '🧭'}</span>${escHtml(modeName)}${out.hotelBooked ? ' + 🏨' : ''}</span>
+          <span class="tk-status">${pending ? 'Pending' : 'Booked'}</span>
+        </div>
+        <div class="tk-route">
+          <div><small>From</small><b>${escHtml(from)}</b></div>
+          <div class="tk-line" aria-hidden="true"><span>${MODE_ICON[mode] || '•'}</span></div>
+          <div class="tk-to"><small>To</small><b>${escHtml(to)}</b></div>
+        </div>
+        <div class="tk-grid">
+          <div><small>Visit date</small><b>${escHtml(date)}</b></div>
+          <div><small>Visit time</small><b>${escHtml(time)}</b></div>
+          <div><small>${out.hotelName ? 'Hotel' : 'Passenger'}</small><b>${escHtml(out.hotelName || (participant ? participant.name : ''))}</b></div>
+        </div>
+        ${pending ? '<div class="tk-stamp" aria-hidden="true">Awaiting approval</div>' : ''}
+      </div>
+      <div class="tk-stub">
+        <div><small>${pending ? 'Request' : 'Confirmation'}</small><b class="tk-code">${escHtml(ref || '—')}</b>${codes.length > 1 ? `<span class="tk-more">+${codes.length - 1} more: ${codes.slice(1).map(escHtml).join(', ')}</span>` : ''}</div>
+        <div class="tk-barcode" aria-hidden="true"></div>
+        <div class="tk-cost"><small>${pending ? 'Needs coordinator OK' : 'Covered by the study'}</small><b>${money(out.estimatedCostUsd)}</b></div>
+      </div>
+    </div>`;
+  }
+
   function buildCards(execs, state) {
     const cards = [];
     const v = activeVisit(state || currentState);
@@ -1778,7 +2282,7 @@
       }
 
       if (exec.toolName === 'rescheduleVisit' && out.success) {
-        const { el, body } = card('green', '✅', 'Visit rescheduled');
+        const { el, body } = card('green', checkSvg(), 'Visit rescheduled');
         const visit = (state && state.visits || []).find(x => x.visitId === inp.visitId) || v;
         body.innerHTML = `<dl class="kv">
           <dt>When</dt><dd>${escHtml(niceDateTime(out.newVisitDateTime))}</dd>
@@ -1798,13 +2302,8 @@
       }
 
       if (exec.toolName === 'confirmTravel' && out.travelBooked) {
-        const { el, body } = card('green', '🚗', 'Travel booked');
-        body.innerHTML = `<dl class="kv">
-          <dt>Mode</dt><dd style="text-transform:capitalize">${escHtml(String(out.transportMode).replace('_', ' '))}${out.hotelBooked ? ' + hotel' : ''}</dd>
-          ${out.hotelName ? `<dt>Hotel</dt><dd>${escHtml(out.hotelName)}</dd>` : ''}
-          <dt>Cost</dt><dd>${money(out.estimatedCostUsd)} · covered by the study</dd>
-          <dt>Confirmation</dt><dd>${(out.confirmationCodes || []).map(c => `<span class="code">${escHtml(c)}</span>`).join(' ')}</dd>
-        </dl><div class="card-actions"></div>`;
+        const { el, body } = card('green ticket-card', checkSvg(), 'Travel booked');
+        body.innerHTML = ticketHtml(out, v) + '<div class="card-actions"></div>';
         if (v) {
           const cal = document.createElement('button');
           cal.className = 'btn ghost'; cal.textContent = T('addCal');
@@ -1818,7 +2317,14 @@
         cards.push(el);
       }
 
-      if ((exec.toolName === 'confirmTravel' && out.pendingCoordinatorApproval) || (exec.toolName === 'trackReimbursement' && out.status === 'pending')) {
+      if (exec.toolName === 'confirmTravel' && out.pendingCoordinatorApproval) {
+        const { el, body } = card('amber ticket-card', '⏳', 'Waiting for coordinator approval');
+        body.innerHTML = ticketHtml(out, v, { pending: true }) +
+          `<div class="note">Nothing is booked or paid yet. You'll get a message here as soon as your coordinator decides.</div>`;
+        cards.push(el);
+      }
+
+      if (exec.toolName === 'trackReimbursement' && out.status === 'pending') {
         const { el, body } = card('amber', '⏳', 'Waiting for coordinator approval');
         body.innerHTML = `<dl class="kv">
           <dt>Request</dt><dd><span class="code">${escHtml(out.approvalId)}</span></dd>
@@ -1829,7 +2335,7 @@
       }
 
       if (exec.toolName === 'trackReimbursement' && out.status === 'submitted') {
-        const { el, body } = card('green', '💳', 'Reimbursement submitted');
+        const { el, body } = card('green', checkSvg(), 'Reimbursement submitted');
         body.innerHTML = `<dl class="kv">
           <dt>Reference</dt><dd><span class="code">${escHtml(out.reimbursementId)}</span></dd>
           <dt>Amount</dt><dd>${money(out.estimatedAmountUsd)}</dd>
@@ -2024,6 +2530,7 @@
     let finalText = '';
     $('mic-btn').classList.add('listening');
     $('msg-input').placeholder = '🎙️ Listening…';
+    startVoiceViz();
     recognition.onresult = (e) => {
       let interim = '';
       for (const r of e.results) { if (r.isFinal) finalText = r[0].transcript; else interim += r[0].transcript; }
@@ -2032,14 +2539,90 @@
     recognition.onend = () => {
       $('mic-btn').classList.remove('listening');
       $('msg-input').placeholder = T('placeholder');
+      stopVoiceViz();
       recognition = null;
       const text = $('msg-input').value.trim();
       if (text) sendMessage(text, undefined, { voice: true });
     };
-    recognition.onerror = () => { $('mic-btn').classList.remove('listening'); };
+    recognition.onerror = () => { $('mic-btn').classList.remove('listening'); stopVoiceViz(); };
     window.speechSynthesis && window.speechSynthesis.cancel();
     recognition.start();
   });
+  $('voice-listen-stop').addEventListener('click', () => { if (recognition) recognition.stop(); });
+
+  /** Live waveform of the microphone while listening (CSS bars if the analyser isn't available). */
+  const voiceViz = { stream: null, ctx: null, raf: 0 };
+  async function startVoiceViz() {
+    const strip = $('voice-listen');
+    $('voice-listen-label').textContent = { en: 'Listening…', es: 'Escuchando…', zh: '正在听…' }[lang] || 'Listening…';
+    $('voice-listen-stop').textContent = { en: 'Done', es: 'Listo', zh: '完成' }[lang] || 'Done';
+    strip.hidden = false;
+    strip.classList.add('no-analyser');
+    try {
+      if (!navigator.mediaDevices || !window.AudioContext) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (strip.hidden) { stream.getTracks().forEach(t => t.stop()); return; } // stopped while asking
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      Object.assign(voiceViz, { stream, ctx });
+      strip.classList.remove('no-analyser');
+      const canvas = $('voice-canvas');
+      const g = canvas.getContext('2d');
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const BARS = 36;
+      const levels = new Array(BARS).fill(0);
+      const draw = () => {
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, h);
+        analyser.getByteTimeDomainData(data);
+        let peak = 0;
+        for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128) / 128);
+        levels.push(Math.min(1, peak * 2.2)); levels.shift();   // scrolls right to left
+        g.fillStyle = getComputedStyle(canvas).color;
+        const step = w / BARS;
+        levels.forEach((lv, i) => {
+          const bh = Math.max(3, lv * h);
+          const x = i * step + step / 2 - 1.5;
+          g.beginPath();
+          g.roundRect ? g.roundRect(x, (h - bh) / 2, 3, bh, 1.5) : g.rect(x, (h - bh) / 2, 3, bh);
+          g.fill();
+        });
+        voiceViz.raf = requestAnimationFrame(draw);
+      };
+      draw();
+    } catch { /* permission denied or no device: keep the CSS bars */ }
+  }
+  function stopVoiceViz() {
+    $('voice-listen').hidden = true;
+    cancelAnimationFrame(voiceViz.raf);
+    if (voiceViz.stream) voiceViz.stream.getTracks().forEach(t => t.stop());
+    if (voiceViz.ctx) voiceViz.ctx.close().catch(() => {});
+    Object.assign(voiceViz, { stream: null, ctx: null, raf: 0 });
+  }
+
+  /** Shows the "Speaking…" pill and rings the avatar of the reply being read aloud. */
+  let speakWatch = 0;
+  function setSpeaking(on) {
+    const pill = $('voice-speak');
+    document.querySelectorAll('.avatar.agent.speaking').forEach(a => a.classList.remove('speaking'));
+    clearInterval(speakWatch);
+    pill.hidden = !on;
+    if (!on) return;
+    $('voice-speak-label').textContent = { en: 'Speaking…', es: 'Hablando…', zh: '正在朗读…' }[lang] || 'Speaking…';
+    $('voice-speak-stop').textContent = { en: 'Stop', es: 'Parar', zh: '停止' }[lang] || 'Stop';
+    const rows = document.querySelectorAll('#messages .msg-row.agent .avatar.agent');
+    if (rows.length) rows[rows.length - 1].classList.add('speaking');
+    // Chrome doesn't always fire onend after cancel(), so watch the queue too.
+    speakWatch = setInterval(() => {
+      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) setSpeaking(false);
+    }, 400);
+  }
+  $('voice-speak-stop').addEventListener('click', () => { window.speechSynthesis.cancel(); setSpeaking(false); });
 
   let speakOn = false;
   try { speakOn = localStorage.getItem('speakReplies') === '1'; } catch {}
@@ -2050,7 +2633,7 @@
     speakOn = !speakOn;
     try { localStorage.setItem('speakReplies', speakOn ? '1' : '0'); } catch {}
     renderSpeakBtn();
-    if (!speakOn) window.speechSynthesis.cancel();
+    if (!speakOn) { window.speechSynthesis.cancel(); setSpeaking(false); }
   });
 
   /** Best installed voice for a BCP-47 code: exact locale first, natural/online voices preferred. */
@@ -2075,11 +2658,12 @@
       const voice = pickVoice(code);
       // Chrome cuts long utterances off, so speak one sentence at a time.
       const parts = clean.match(/[^。！？!?.]+[。！？!?.]*/g) || [clean];
-      parts.map(x => x.trim()).filter(Boolean).forEach(part => {
+      parts.map(x => x.trim()).filter(Boolean).forEach((part, i) => {
         const u = new SpeechSynthesisUtterance(part);
         u.lang = code;
         if (voice) u.voice = voice;
         u.rate = lang === 'zh' ? 1.1 : 1.15;
+        if (i === 0) u.onstart = () => setSpeaking(true);
         window.speechSynthesis.speak(u);
       });
     };
@@ -2159,6 +2743,7 @@
   applyLang();
   loadParticipants();
   loadEvalProof();
+  startPreview();
 
   fetch('/api/health').then(r => r.json()).then(h => {
     const b = $('llm-badge');
