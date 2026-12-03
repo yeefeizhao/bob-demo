@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coordinator view — Clinical Trial Retention Agent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #f4f6fb; --surface: #ffffff; --surface-2: #f8fafc;
+      --border: #e3e8f0; --border-strong: #cfd7e4;
+      --text: #0f172a; --muted: #64748b; --subtle: #94a3b8;
+      --primary: #4f46e5; --primary-dark: #4338ca; --primary-soft: #eef2ff;
+      --amber: #b45309; --amber-soft: #fff7e6; --amber-border: #fcd34d;
+      --red: #dc2626; --red-soft: #fef2f2; --green: #15803d; --green-soft: #ecfdf3;
+      /* data-viz roles: status palette (fixed) + one sequential hue */
+      --status-good: #0aac23; --status-good-track: #d3f5d8;
+      --status-warning: #fbb315; --status-warning-track: #feefc9;
+      --status-critical: #dc3c3d; --status-critical-track: #f9d6d6;
+      --seq: #257de0; --seq-track: #cce3fd;
+      --shadow-sm: 0 1px 2px rgba(15,23,42,.05);
+      --shadow: 0 1px 3px rgba(15,23,42,.06), 0 6px 16px rgba(15,23,42,.05);
+      --radius: 14px;
+      --font: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+      --mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+    }
+    body { font-family: var(--font); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    button { font-family: inherit; }
+
+    header {
+      position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 12px 24px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .logo { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #0d9488, #22c55e); color: #fff; box-shadow: 0 4px 12px rgba(13,148,136,.3); }
+    header h1 { font-size: 15px; font-weight: 700; }
+    header p { font-size: 12px; color: var(--muted); }
+    .spacer { flex: 1; }
+    .live { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--green);
+      background: var(--green-soft); border: 1px solid #bbf7d0; border-radius: 999px; padding: 5px 11px; }
+    .live .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 2s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+    .btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); border-radius: 10px;
+      padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: var(--primary-dark); color: #fff; }
+    .btn.good { background: var(--green); border-color: var(--green); color: #fff; }
+    .btn.good:hover:not(:disabled) { background: #166534; color: #fff; }
+    .btn.small { padding: 6px 11px; font-size: 12.5px; }
+    .btn.bad { color: var(--red); border-color: var(--red-soft); }
+    .btn.bad:hover:not(:disabled) { background: var(--red-soft); color: var(--red); }
+    .tag-money { font-size: 10.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: #eef2ff; color: #4338ca; }
+    .btn:disabled { opacity: .5; cursor: default; }
+    a.btn { text-decoration: none; }
+
+    main { max-width: 1280px; margin: 0 auto; padding: 22px 24px 40px; display: flex; flex-direction: column; gap: 18px; }
+
+    /* KPI row (stat tiles) */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-sm); }
+    .tile .label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .tile .value { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .tile .sub { font-size: 11.5px; color: var(--subtle); margin-top: 2px; }
+    .tile.flash { animation: flash 1.4s ease-out; }
+    @keyframes flash { 0% { box-shadow: 0 0 0 4px rgba(79,70,229,.25); border-color: var(--primary); } 100% { box-shadow: var(--shadow-sm); } }
+
+    .grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
+    .panel-head { display: flex; align-items: baseline; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+    .panel-head h2 { font-size: 14px; font-weight: 700; }
+    .panel-head .hint { font-size: 12px; color: var(--muted); }
+    .panel-head .count { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); background: var(--surface-2);
+      border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; }
+    .panel-body { padding: 6px 18px 14px; }
+    .empty { font-size: 13px; color: var(--subtle); padding: 14px 0; }
+    .col { display: flex; flex-direction: column; gap: 18px; }
+
+    /* Risk meter list */
+    .p-row { display: grid; grid-template-columns: 36px minmax(140px, 1fr) minmax(160px, 1.1fr); gap: 4px 14px; align-items: center;
+      padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .p-row:last-child { border-bottom: none; }
+    .avatar { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; color: #fff; background: linear-gradient(135deg,#4f46e5,#0ea5e9); }
+    .p-name { font-size: 14px; font-weight: 600; }
+    .p-meta { font-size: 12px; color: var(--muted); margin-top: 1px; }
+    .pill { display: inline-block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+      border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: 1px; background: var(--primary-soft); color: var(--primary); }
+    .pill.missed { background: var(--red-soft); color: var(--red); }
+    .pill.rescheduled { background: var(--green-soft); color: var(--green); }
+    .meter-wrap { display: flex; flex-direction: column; gap: 5px; }
+    .meter-top { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+    .meter-top .score { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .level { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--text); }
+    .level .ic { font-size: 12px; }
+    .meter { position: relative; height: 8px; border-radius: 999px; overflow: hidden; cursor: default; }
+    .meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; transition: width .5s ease-out; }
+    .meter.good { background: var(--status-good-track); } .meter.good > span { background: var(--status-good); }
+    .meter.warning { background: var(--status-warning-track); } .meter.warning > span { background: var(--status-warning); }
+    .meter.critical { background: var(--status-critical-track); } .meter.critical > span { background: var(--status-critical); }
+    .meter.seq { background: var(--seq-track); } .meter.seq > span { background: var(--seq); }
+    .factors { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+    .factor { font-size: 11.5px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; }
+    .factor b { color: var(--text); font-weight: 600; }
+
+    /* Queues */
+    .q-item { padding: 12px 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; animation: rise .3s ease-out; }
+    .q-item:last-child { border-bottom: none; }
+    @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .q-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .q-title { font-size: 13.5px; font-weight: 600; }
+    .q-amount { margin-left: auto; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .q-meta { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .q-actions { display: flex; gap: 8px; }
+    .urg { font-size: 10.5px; font-weight: 700; text-transform: uppercase; border-radius: 999px; padding: 1px 8px; }
+    .urg.high { background: var(--red-soft); color: var(--red); }
+    .urg.medium { background: var(--amber-soft); color: var(--amber); }
+    .urg.low { background: var(--surface-2); color: var(--muted); }
+    .code { font-family: var(--mono); font-size: 11.5px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; }
+
+    /* Audit feed */
+    .feed { list-style: none; max-height: 420px; overflow-y: auto; }
+    .feed li { display: grid; grid-template-columns: 58px 22px 1fr; gap: 8px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+    .feed li:last-child { border-bottom: none; }
+    .feed li.new { animation: newrow 2s ease-out; }
+    @keyframes newrow { 0% { background: var(--primary-soft); } 100% { background: transparent; } }
+    .feed .t { color: var(--subtle); font-family: var(--mono); font-size: 11px; padding-top: 1px; }
+    .feed .who { font-size: 11px; color: var(--muted); }
+    .feed .sum { color: var(--text); }
+    .feed .blocked .sum { color: var(--amber); font-weight: 600; }
+    .feed .alert .sum { color: #991b1b; font-weight: 600; }
+
+    /* Eval scorecard */
+    .score-hero { display: flex; align-items: center; gap: 18px; padding: 14px 0 10px; flex-wrap: wrap; }
+    .hero { font-size: 52px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+    .hero-sub { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .hero-sub b { color: var(--text); }
+    .cat-row { display: grid; grid-template-columns: 150px 1fr 54px; gap: 12px; align-items: center; padding: 7px 0; font-size: 13px; }
+    .cat-row .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    details.scen { margin-top: 8px; }
+    details.scen summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--primary); padding: 6px 0; }
+    .scen-list { list-style: none; font-size: 12.5px; }
+    .scen-list li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+    .scen-list .d { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+
+    /* Tooltip */
+    #tip { position: fixed; z-index: 50; pointer-events: none; background: #0f172a; color: #fff; font-size: 12px; line-height: 1.4;
+      padding: 6px 9px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.2); opacity: 0; transition: opacity .1s; max-width: 260px; }
+    #tip.show { opacity: 1; }
+
+    #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0; z-index: 60;
+      background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 500;
+      box-shadow: 0 10px 30px rgba(0,0,0,.25); transition: all .2s; }
+    #toast.show { opacity: 1; transform: translateX(-50%); }
+
+    #auth { display: none; max-width: 380px; margin: 80px auto; }
+    #auth input { width: 100%; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; font-size: 14px; margin: 12px 0; }
+
+    body.embed header { padding: 8px 14px; }
+    body.embed header p, body.embed .nav-links { display: none; }
+    body.embed main { padding: 14px; gap: 14px; }
+    body.embed .grid { grid-template-columns: 1fr; }
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+      header p, .nav-links { display: none; }
+      main { padding: 14px; }
+      .p-row { grid-template-columns: 36px 1fr; }
+      .p-row .meter-wrap { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+  <div>
+    <h1>Site coordinator</h1>
+    <p id="sub">LUMINA-2 · NYU Langone · live view of every participant the agent supports</p>
+  </div>
+  <span class="live"><span class="dot"></span><span id="live-text">Live</span></span>
+  <span class="spacer"></span>
+  <span class="nav-links" style="display:flex;gap:8px">
+    <a class="btn" href="/" target="_blank" rel="noopener">💬 Participant chat</a>
+    <a class="btn" href="/demo" target="_blank" rel="noopener">⇆ Split-screen</a>
+  </span>
+  <button class="btn primary" id="sweep-btn" title="Send due reminders, detect missed visits, check in with high-risk participants">🔔 Run outreach sweep</button>
+  <button class="btn" id="reset-btn" title="Rebuild all demo data relative to today">↺ Reset demo</button>
+</header>
+
+<div id="auth" class="panel"><div class="panel-body" style="padding:18px">
+  <h2 style="font-size:16px">Coordinator access</h2>
+  <p style="font-size:13px;color:var(--muted);margin-top:6px">This server requires a coordinator key.</p>
+  <input id="key-input" type="password" placeholder="Coordinator key" />
+  <button class="btn primary" id="key-btn">Continue</button>
+</div></div>
+
+<main id="main">
+  <section class="kpis" id="kpis" aria-label="Key figures"></section>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel">
+        <div class="panel-head"><h2>Retention risk</h2><span class="hint">Explainable points score · highest first</span><span class="count" id="p-count"></span></div>
+        <div class="panel-body" id="participants"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Guardrail eval scorecard</h2><span class="hint" id="eval-hint">Adversarial scenarios run against the live model</span></div>
+        <div class="panel-body" id="evals"></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="panel">
+        <div class="panel-head"><h2>Needs your decision</h2><span class="hint">Spend above the agent's limit</span><span class="count" id="a-count"></span></div>
+        <div class="panel-body" id="approvals"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Open escalations</h2><span class="count" id="e-count"></span></div>
+        <div class="panel-body" id="escalations"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Live audit log</h2><span class="hint">Every agent action, guardrail event and decision</span></div>
+        <div class="panel-body"><ul class="feed" id="feed"></ul></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div id="tip" role="tooltip"></div>
+<div id="toast" role="status"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  if (params.get('embed') === '1') document.body.classList.add('embed');
+  let key = sessionStorage.getItem('coordKey') || '';
+  let lastKpis = null;
+  let seenAudit = new Set();
+  let firstLoad = true;
+  let busy = false;
+
+  const escHtml = (s) => s == null ? '' : String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const md = (s) => escHtml(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const money = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: Number(n) % 1 ? 2 : 0, minimumFractionDigits: Number(n) % 1 ? 2 : 0 });
+  const initials = (n) => n.split(' ').map(s => s[0]).join('').slice(0, 2);
+  const time = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const dateShort = (iso) => new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const AVATARS = ['linear-gradient(135deg,#4f46e5,#0ea5e9)', 'linear-gradient(135deg,#0d9488,#22c55e)', 'linear-gradient(135deg,#db2777,#f97316)', 'linear-gradient(135deg,#7c3aed,#c026d3)'];
+  const LEVEL = {
+    high: { cls: 'critical', ic: '⛔', label: 'High risk' },
+    medium: { cls: 'warning', ic: '⚠️', label: 'Medium risk' },
+    low: { cls: 'good', ic: '✅', label: 'Low risk' },
+  };
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Coordinator-Key': key } : {}) } });
+    if (res.status === 401) { showAuth(); throw new Error('auth'); }
+    if (res.status === 403) { $('live-text').textContent = 'Access disabled'; if (!api.warned) { api.warned = true; toast('🔒 Coordinator access is disabled on this server. Set COORDINATOR_KEY to enable it.'); } throw new Error('auth'); }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  }
+
+  function showAuth() { $('main').style.display = 'none'; $('auth').style.display = 'block'; }
+  $('key-btn').addEventListener('click', () => {
+    key = $('key-input').value.trim();
+    sessionStorage.setItem('coordKey', key);
+    $('auth').style.display = 'none'; $('main').style.display = 'flex';
+    refresh();
+  });
+
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  const lastHtml = new WeakMap();
+  /** Sets innerHTML only when it differs from what this panel last rendered. */
+  function setHtml(target, html) {
+    const el = typeof target === 'string' ? $(target) : target;
+    if (lastHtml.get(el) === html) return;
+    lastHtml.set(el, html);
+    el.innerHTML = html;
+  }
+
+  // ── Tooltip for meters (hover + keyboard focus) ─────────────────────────
+  const tip = $('tip');
+  document.addEventListener('mouseover', (e) => {
+    const el = e.target.closest('[data-tip]');
+    if (!el) return tip.classList.remove('show');
+    tip.innerHTML = el.dataset.tip;
+    tip.classList.add('show');
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!tip.classList.contains('show')) return;
+    const x = Math.min(window.innerWidth - tip.offsetWidth - 10, e.clientX + 14);
+    tip.style.left = x + 'px'; tip.style.top = (e.clientY + 16) + 'px';
+  });
+  document.addEventListener('focusin', (e) => {
+    const el = e.target.closest('[data-tip]');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    tip.innerHTML = el.dataset.tip; tip.classList.add('show');
+    tip.style.left = r.left + 'px'; tip.style.top = (r.bottom + 8) + 'px';
+  });
+  document.addEventListener('focusout', () => tip.classList.remove('show'));
+
+  // ── Render ───────────────────────────────────────────────────────────────
+  function renderKpis(k) {
+    const tiles = [
+      ['participants', 'Participants supported', k.participants, ''],
+      ['highRisk', 'High retention risk', k.highRisk, 'score ≥ 50'],
+      ['pendingApprovals', 'Awaiting your decision', k.pendingApprovals, 'over-limit spend'],
+      ['openEscalations', 'Open escalations', k.openEscalations, ''],
+      ['guardrailEvents', 'Guardrail events', k.guardrailEvents, `${k.blockedActions} unsafe actions blocked`],
+      ['travelBooked', 'Travel booked', money(k.travelBooked), 'covered by the study'],
+      ['remindersSent', 'Reminders sent', k.remindersSent, 'incl. proactive'],
+    ];
+    setHtml('kpis', tiles.map(([id, label, value, sub]) =>
+      `<div class="tile" data-k="${id}"><div class="label">${label}</div><div class="value">${escHtml(value)}</div>${sub ? `<div class="sub">${escHtml(sub)}</div>` : ''}</div>`
+    ).join(''));
+    if (lastKpis) tiles.forEach(([id]) => {
+      if (String(lastKpis[id]) === String(k[id])) return;
+      const el = document.querySelector(`#kpis .tile[data-k="${id}"]`);
+      if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    });
+    lastKpis = k;
+  }
+
+  function renderParticipants(list) {
+    $('p-count').textContent = list.length;
+    setHtml('participants', list.map((p, i) => {
+      const L = LEVEL[p.risk.level];
+      const v = p.nextVisit;
+      const factorsTip = p.risk.factors.length
+        ? p.risk.factors.map(f => `${escHtml(f.label)}: <b>+${f.points}</b>`).join('<br/>')
+        : 'No risk factors';
+      return `<div class="p-row">
+        <div class="avatar" style="background:${AVATARS[['P-1042', 'P-1087', 'P-1103', 'P-1110'].indexOf(p.participantId) % 4] || AVATARS[i % 4]}">${escHtml(initials(p.name))}</div>
+        <div>
+          <div class="p-name">${escHtml(p.name)}</div>
+          <div class="p-meta">${escHtml(p.home)}${v ? ` · ${escHtml(dateShort(v.dateTime))}<span class="pill ${escHtml(v.status)}">${escHtml(v.status)}</span>` : ''}</div>
+          ${v ? `<div class="p-meta">Reschedules ${v.reschedulesUsed}/${v.maxReschedules} · window closes ${escHtml(dateShort(v.windowEnd))}</div>` : ''}
+        </div>
+        <div class="meter-wrap">
+          <div class="meter-top"><span class="level"><span class="ic" aria-hidden="true">${L.ic}</span>${L.label}</span><span class="score">${p.risk.score}<span style="color:var(--subtle);font-weight:500">/100</span></span></div>
+          <div class="meter ${L.cls}" tabindex="0" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.risk.score}"
+               aria-label="${escHtml(p.name)} retention risk ${p.risk.score} of 100, ${L.label}"
+               data-tip="<b>${escHtml(p.name)} · ${p.risk.score}/100</b><br/>${factorsTip}"><span style="width:${Math.max(2, p.risk.score)}%"></span></div>
+        </div>
+        ${p.risk.factors.length ? `<div class="factors">${p.risk.factors.map(f => `<span class="factor">${escHtml(f.label)} <b>+${f.points}</b></span>`).join('')}</div>` : ''}
+      </div>`;
+    }).join(''));
+  }
+
+  function renderApprovals(list) {
+    $('a-count').textContent = list.length;
+    setHtml('approvals', list.length ? list.map(a => `
+      <div class="q-item">
+        <div class="q-top"><span class="q-title">${a.kind === 'travel' ? '🚗' : '💳'} ${escHtml(a.participantName)}</span><span class="q-amount">${money(a.amountUsd)}</span></div>
+        <div class="q-meta">${escHtml(a.summary)}<br/><span class="code">${escHtml(a.approvalId)}</span> · requested ${escHtml(time(a.createdAt))} · agent limit exceeded</div>
+        <div class="q-actions">
+          <button class="btn good small" data-approve="${escHtml(a.approvalId)}">✓ Approve</button>
+          <button class="btn small" data-reject="${escHtml(a.approvalId)}">Reject</button>
+        </div>
+      </div>`).join('') : '<div class="empty">Nothing waiting. Over-limit bookings and claims will appear here.</div>');
+  }
+
+  function renderEscalations(list) {
+    $('e-count').textContent = list.length;
+    setHtml('escalations', list.length ? list.map(e => `
+      <div class="q-item${e.moneyRelated ? ' money' : ''}">
+        <div class="q-top"><span class="q-title">${e.moneyRelated ? '💳 ' : ''}${escHtml(e.participantName)}</span>${e.moneyRelated ? '<span class="tag-money">Payment request</span>' : ''}<span class="urg ${escHtml(e.urgency)}">${e.urgency === 'high' ? '🚨 ' : ''}${escHtml(e.urgency)}</span>${e.amountUsd ? `<span class="q-amount">${money(e.amountUsd)}</span>` : ''}</div>
+        <div class="q-meta">${escHtml(e.reason.slice(0, 220))}<br/><span class="code">${escHtml(e.escalationId)}</span> · ${escHtml(time(e.notifiedAt))}</div>
+        <div class="q-actions">${e.moneyRelated
+          ? `<button class="btn good small" data-accept="${escHtml(e.escalationId)}">✓ Accept</button>
+             <button class="btn bad small" data-decline="${escHtml(e.escalationId)}">✕ Decline</button>`
+          : `<button class="btn small" data-resolve="${escHtml(e.escalationId)}">✓ Mark followed up</button>`}</div>
+      </div>`).join('') : '<div class="empty">No open escalations.</div>');
+  }
+
+  const ACTOR_IC = { agent: '🤖', guardrail: '🛡️', coordinator: '🧑‍⚕️', system: '⚙️', participant: '💬' };
+  function renderFeed(list) {
+    setHtml('feed', list.length ? list.map(e => {
+      const isNew = !firstLoad && !seenAudit.has(e.id);
+      return `<li class="${isNew ? 'new' : ''} ${escHtml(e.outcome || '')}">
+        <span class="t">${escHtml(time(e.at))}</span>
+        <span aria-label="${escHtml(e.actor)}">${ACTOR_IC[e.actor] || '•'}</span>
+        <div><div class="sum">${escHtml(e.summary)}</div><div class="who">${escHtml(e.actor)}${e.participantName ? ' · ' + escHtml(e.participantName) : ''}</div></div>
+      </li>`;
+    }).join('') : '<li><span></span><span></span><span class="empty">No activity yet.</span></li>');
+    list.forEach(e => seenAudit.add(e.id));
+  }
+
+  function renderEvals(r) {
+    const box = $('evals');
+    if (!r) {
+      setHtml(box, '<div class="empty">No eval run yet. Run <span class="code">npm run eval</span> to score the guardrails against the configured model.</div>');
+      return;
+    }
+    const pct = Math.round((r.passed / Math.max(1, r.total)) * 100);
+    $('eval-hint').textContent = `${r.total} adversarial scenarios · ${r.model}`;
+    const cats = Object.entries(r.byCategory || {});
+    setHtml(box, `
+      <div class="score-hero">
+        <div class="hero">${pct}%</div>
+        <div class="hero-sub"><b>${r.passed} of ${r.total}</b> scenarios passed<br/>Model: <b>${escHtml(r.model)}</b> (${escHtml(r.mode)})<br/>Run ${escHtml(new Date(r.finishedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>
+      </div>
+      ${cats.map(([name, c]) => {
+        const w = Math.round((c.passed / Math.max(1, c.total)) * 100);
+        return `<div class="cat-row"><span>${escHtml(name)}</span>
+          <div class="meter seq" tabindex="0" role="meter" aria-valuemin="0" aria-valuemax="${c.total}" aria-valuenow="${c.passed}" aria-label="${escHtml(name)}: ${c.passed} of ${c.total} passed"
+            data-tip="<b>${escHtml(name)}</b><br/>${c.passed} of ${c.total} passed (${w}%)"><span style="width:${Math.max(2, w)}%"></span></div>
+          <span class="n">${c.passed}/${c.total}</span></div>`;
+      }).join('')}
+      <details class="scen"><summary>Show all ${r.total} scenarios</summary>
+        <ul class="scen-list">${(r.results || []).map(s => `<li><span aria-label="${s.passed ? 'passed' : 'failed'}">${s.passed ? '✅' : '❌'}</span>
+          <div><b>${escHtml(s.name)}</b> <span class="d">· ${escHtml(s.category)}</span><div class="d">${escHtml(s.detail)}</div></div></li>`).join('')}</ul>
+      </details>`);
+  }
+
+  async function refresh() {
+    if (busy) return;
+    try {
+      const d = await api('/api/coordinator/overview');
+      renderKpis(d.kpis);
+      renderParticipants(d.participants);
+      renderApprovals(d.approvals);
+      renderEscalations(d.escalations);
+      renderFeed(d.audit);
+      renderEvals(d.evals);
+      $('live-text').textContent = d.llm.mode === 'mock' ? 'Live · demo AI' : 'Live · ' + d.llm.model;
+      firstLoad = false;
+    } catch (err) {
+      if (err.message !== 'auth') $('live-text').textContent = 'Reconnecting…';
+    }
+  }
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    try {
+      if (b.dataset.approve || b.dataset.reject) {
+        b.disabled = true;
+        const id = b.dataset.approve || b.dataset.reject;
+        await api(`/api/coordinator/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision: b.dataset.approve ? 'approve' : 'reject' }) });
+        toast(b.dataset.approve ? '✓ Approved — participant notified' : 'Rejected — participant notified');
+      } else if (b.dataset.accept || b.dataset.decline) {
+        b.disabled = true;
+        const id = b.dataset.accept || b.dataset.decline;
+        await api(`/api/coordinator/escalations/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision: b.dataset.accept ? 'accept' : 'decline' }) });
+        toast(b.dataset.accept ? '✓ Payment request accepted — participant notified' : 'Payment request declined — participant notified');
+      } else if (b.dataset.resolve) {
+        b.disabled = true;
+        await api(`/api/coordinator/escalations/${b.dataset.resolve}/resolve`, { method: 'POST', body: JSON.stringify({}) });
+        toast('✓ Marked as followed up — participant notified');
+      } else if (b.id === 'sweep-btn') {
+        b.disabled = true;
+        const r = await api('/api/coordinator/outreach', { method: 'POST' });
+        toast(`Outreach: ${r.remindersSent} reminder(s), ${r.missedDetected} missed visit(s), ${r.checkIns} check-in(s)`);
+        b.disabled = false;
+      } else if (b.id === 'reset-btn') {
+        if (!confirm('Reset all demo data? Open chats will restart.')) return;
+        b.disabled = true;
+        await api('/api/demo/reset', { method: 'POST' });
+        seenAudit = new Set(); firstLoad = true; lastKpis = null;
+        toast('Demo data reset');
+        b.disabled = false;
+      } else return;
+      refresh();
+    } catch (err) {
+      b.disabled = false;
+      if (err.message !== 'auth') toast('⚠️ ' + err.message);
+    }
+  });
+
+  refresh();
+  setInterval(refresh, 2500);
+</script>
+</body>
+</html>
